@@ -10,10 +10,16 @@
 
   // ---------- phones: keep the running code in view under the stage ----------
   const stack = matchMedia('(max-width:600px),(max-width:900px) and (orientation:portrait)');
-  const slide = y => scrollTo({ top: Math.max(0, y), behavior: calm.matches ? 'auto' : 'smooth' }), under = e => e.getBoundingClientRect().top + scrollY - $('show').offsetHeight - 4;
-  const listing = () => $(phase === 'learn' ? 'read' : 'ed');
-  function reveal() { if (!stack.matches) return; follow = true; requestAnimationFrame(() => slide(under(listing()))); }
-  function keep() { const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!e) return; const b = e.getBoundingClientRect(); if (b.top < $('show').offsetHeight || b.bottom > innerHeight - 16) slide(Math.max(under(listing()), under(e) - 60)); }
+  let target = 0, since = 0; // where the page is sliding to, and since when
+  const under = e => e.getBoundingClientRect().top + scrollY - $('show').offsetHeight - 4, listing = () => $(phase === 'learn' ? 'read' : 'ed');
+  function slide(y, smooth = true) { target = Math.round(Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight))); since = performance.now(); scrollTo({ top: target, behavior: smooth && !calm.matches ? 'smooth' : 'instant' }); }
+  function reveal() { if (!stack.matches) return; follow = true; slide(under(listing())); }
+  // Called on every frame while playing. A slide on its way gets time to finish; if it hangs, jump there.
+  function keep() {
+    const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!e) return; const moving = Math.abs(scrollY - target) > 2;
+    if (moving && performance.now() - since > 700) slide(target, false);
+    const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < $('show').offsetHeight || b.bottom + off > innerHeight - 16) slide(Math.max(under(listing()), under(e) - 60));
+  }
   for (const k of ['touchmove', 'wheel']) addEventListener(k, () => { follow = false; }, { passive: true });
 
   // ---------- playing ----------
@@ -23,7 +29,8 @@
     if (!show) return; stage.seek(P); const s = show.seg(P), T = show.time(P), over = P >= show.end;
     $('scrub').value = Math.round(P / show.end * 1000); $('play').textContent = playing ? 'Pause' : over ? 'Replay' : 'Play';
     for (const u of $('tl').querySelectorAll('u')) u.style.left = show.r.total ? `${T / show.r.total * 100}%` : '0';
-    const line = P <= 0 || (over && phase === 'work') ? 0 : s.line; if (line !== mark) { mark = line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); if (follow && playing && line) keep(); }
+    const line = P <= 0 || (over && phase === 'work') ? 0 : s.line; if (line !== mark) { mark = line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
+    if (follow && playing && line) keep();
     if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = !$('big').hidden ? 'Read about it first, or watch it run line by line.' : over ? 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''; }
     const out = show.r.prints.filter(q => q.p <= P); $('con').hidden = !show.r.prints.length; if (out.length !== +$('con').dataset.n || !out.length) { $('con').dataset.n = out.length; $('con').innerHTML = '<b>Console</b>' + (esc(out.map(q => q.text).join('\n')) || ' '); $('con').scrollTop = 1e6; }
   }
@@ -99,16 +106,16 @@
   const go = () => { seed = 1 + Math.floor(Math.random() * 1e6); if (!run().error) play(true, 0); reveal(); };
   function open(i, ph) {
     at = i; phase = ph; cheer = false; const l = L(); mem.last = l.id; save(); playing = false; clearTimeout(typing);
-    $('tabs').innerHTML = LESSONS.map((x, j) => `<button id="t-${x.id}" data-i="${j}" aria-current="${j === i}">${esc(x.tab)}</button>`).join(''); $('t-' + l.id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    $('tabs').innerHTML = LESSONS.map((x, j) => `<button id="t-${x.id}" data-i="${j}" aria-current="${j === i}">${esc(x.tab)}</button>`).join(''); { const n = $('tabs'), b = $('t-' + l.id); n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; }
     $('learn').hidden = ph !== 'learn'; $('work').hidden = ph !== 'work'; $('pA').setAttribute('aria-selected', ph === 'learn'); $('pB').setAttribute('aria-selected', ph === 'work');
     if (ph === 'learn') {
       $('title').textContent = l.title; $('what').textContent = l.what; $('im').innerHTML = `<b>Imagine</b> ${esc(l.imagine)}`; $('on').innerHTML = `<b>On the stage:</b> ${esc(l.stage)}`;
       $('lines').innerHTML = l.code.split('\n').map((x, j) => `<span>${paint(x) || ' '}${l.notes[j] ? `<small style="padding-left:${/^ */.exec(x)[0].length}ch">${esc(l.notes[j])}</small>` : ''}</span>`).join('');
       run({ still: true }); $('big').hidden = false; $('big').textContent = 'Watch it run'; frame();
     } else { code.value = mem.code[l.id] ?? l.code; errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(l.code); show = STAGE.plan(ok, quick); stage.load(show); timeline(ok); P = show.end; frame(); }
-      if (stack.matches) requestAnimationFrame(() => scrollTo(0, under($('phase')) - 8)); }
+      if (stack.matches) slide(under($('phase')) - 8, false); }
   }
-  const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); if (location.hash !== h) location.hash = h; else open(i, ph); scrollTo(0, 0); };
+  const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); follow = false; scrollTo(0, 0); if (location.hash !== h) location.hash = h; else open(i, ph); };
   const fromHash = () => { const m = /^#(\w+?)(-play)?$/.exec(location.hash), i = m ? LESSONS.findIndex(l => l.id === m[1]) : -1; return i < 0 ? null : [i, m[2] ? 'work' : 'learn']; };
   addEventListener('hashchange', () => { const h = fromHash(); if (h) open(...h); });
 

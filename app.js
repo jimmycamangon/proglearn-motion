@@ -5,8 +5,16 @@
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const paint = s => s.replace(/(\/\/.*)|(\$?"(?:\\.|[^"\\])*"?)|\b(\d+(?:\.\d+)?)\b|\b(var|new|for|foreach|in|if|else|while|do|return|break|continue|async|await|int|double|string|bool|void|true|false|null|is|not|static)\b|[&<>]/g, (m, c, q, d, k) => (c ? `<q>${esc(m)}</q>` : q ? `<em>${esc(m)}</em>` : d ? `<s>${m}</s>` : k ? `<i>${m}</i>` : esc(m)));
   const stage = STAGE.make($('c'));
-  let at = 0, phase = 'learn', show = null, P = 0, playing = false, prev = 0, raf = 0, seed = 7, mark = -1, errLine = 0, typing = 0, given = null, cheer = false;
+  let at = 0, phase = 'learn', show = null, P = 0, playing = false, prev = 0, raf = 0, seed = 7, mark = -1, errLine = 0, typing = 0, given = null, cheer = false, follow = false;
   const L = () => LESSONS[at], code = $('code');
+
+  // ---------- phones: keep the running code in view under the stage ----------
+  const stack = matchMedia('(max-width:600px),(max-width:900px) and (orientation:portrait)');
+  const slide = y => scrollTo({ top: Math.max(0, y), behavior: calm.matches ? 'auto' : 'smooth' }), under = e => e.getBoundingClientRect().top + scrollY - $('show').offsetHeight - 4;
+  const listing = () => $(phase === 'learn' ? 'read' : 'ed');
+  function reveal() { if (!stack.matches) return; follow = true; requestAnimationFrame(() => slide(under(listing()))); }
+  function keep() { const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!e) return; const b = e.getBoundingClientRect(); if (b.top < $('show').offsetHeight || b.bottom > innerHeight - 16) slide(Math.max(under(listing()), under(e) - 60)); }
+  for (const k of ['touchmove', 'wheel']) addEventListener(k, () => { follow = false; }, { passive: true });
 
   // ---------- playing ----------
   const guided = (line, seen, all) => { const note = L().notes[line - 1] || ''; return seen > 1 ? Math.min(.45, 6 / all) : note ? 1 + note.length * .034 : .3; };
@@ -15,7 +23,7 @@
     if (!show) return; stage.seek(P); const s = show.seg(P), T = show.time(P), over = P >= show.end;
     $('scrub').value = Math.round(P / show.end * 1000); $('play').textContent = playing ? 'Pause' : over ? 'Replay' : 'Play';
     for (const u of $('tl').querySelectorAll('u')) u.style.left = show.r.total ? `${T / show.r.total * 100}%` : '0';
-    const line = P <= 0 || (over && phase === 'work') ? 0 : s.line; if (line !== mark) { mark = line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
+    const line = P <= 0 || (over && phase === 'work') ? 0 : s.line; if (line !== mark) { mark = line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); if (follow && playing && line) keep(); }
     if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = !$('big').hidden ? 'Read about it first, or watch it run line by line.' : over ? 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''; }
     const out = show.r.prints.filter(q => q.p <= P); $('con').hidden = !show.r.prints.length; if (out.length !== +$('con').dataset.n || !out.length) { $('con').dataset.n = out.length; $('con').innerHTML = '<b>Console</b>' + (esc(out.map(q => q.text).join('\n')) || ' '); $('con').scrollTop = 1e6; }
   }
@@ -56,7 +64,7 @@
   function draw() { $('hl').innerHTML = code.value.split('\n').map((l, i) => `<span class="${i + 1 === errLine ? 'err' : ''}">${paint(l) || ' '}</span>`).join(''); mark = -1; }
   const put = (from, to, text, a = from + text.length, b = a) => { code.setRangeText(text, from, to); code.setSelectionRange(a, b); };
   const type = text => { if (!document.execCommand('insertText', false, text)) { put(code.selectionStart, code.selectionEnd, text); changed(); } };
-  function changed() { errLine = 0; draw(); knob(); clearTimeout(typing); typing = setTimeout(() => { const r = run(); if (!r.error) play(true, 0); }, 800); }
+  function changed() { follow = false; errLine = 0; draw(); knob(); clearTimeout(typing); typing = setTimeout(() => { const r = run(); if (!r.error) play(true, 0); }, 800); }
   code.addEventListener('input', changed);
   let leave = false;
   code.addEventListener('keydown', e => {
@@ -88,7 +96,7 @@
   document.addEventListener('selectionchange', () => { if (document.activeElement === code) knob(); });
 
   // ---------- topics ----------
-  const go = () => { seed = 1 + Math.floor(Math.random() * 1e6); if (!run().error) play(true, 0); };
+  const go = () => { seed = 1 + Math.floor(Math.random() * 1e6); if (!run().error) play(true, 0); reveal(); };
   function open(i, ph) {
     at = i; phase = ph; cheer = false; const l = L(); mem.last = l.id; save(); playing = false; clearTimeout(typing);
     $('tabs').innerHTML = LESSONS.map((x, j) => `<button id="t-${x.id}" data-i="${j}" aria-current="${j === i}">${esc(x.tab)}</button>`).join(''); $('t-' + l.id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -97,7 +105,8 @@
       $('title').textContent = l.title; $('what').textContent = l.what; $('im').innerHTML = `<b>Imagine</b> ${esc(l.imagine)}`; $('on').innerHTML = `<b>On the stage:</b> ${esc(l.stage)}`;
       $('lines').innerHTML = l.code.split('\n').map((x, j) => `<span>${paint(x) || ' '}${l.notes[j] ? `<small style="padding-left:${/^ */.exec(x)[0].length}ch">${esc(l.notes[j])}</small>` : ''}</span>`).join('');
       run({ still: true }); $('big').hidden = false; $('big').textContent = 'Watch it run'; frame();
-    } else { code.value = mem.code[l.id] ?? l.code; errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(l.code); show = STAGE.plan(ok, quick); stage.load(show); timeline(ok); P = show.end; frame(); } }
+    } else { code.value = mem.code[l.id] ?? l.code; errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(l.code); show = STAGE.plan(ok, quick); stage.load(show); timeline(ok); P = show.end; frame(); }
+      if (stack.matches) requestAnimationFrame(() => scrollTo(0, under($('phase')) - 8)); }
   }
   const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); if (location.hash !== h) location.hash = h; else open(i, ph); scrollTo(0, 0); };
   const fromHash = () => { const m = /^#(\w+?)(-play)?$/.exec(location.hash), i = m ? LESSONS.findIndex(l => l.id === m[1]) : -1; return i < 0 ? null : [i, m[2] ? 'work' : 'learn']; };
@@ -105,14 +114,14 @@
 
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) jump(+b.dataset.i); };
   $('pA').onclick = () => jump(at); $('pB').onclick = $('ready').onclick = () => jump(at, 'work');
-  $('big').onclick = () => { play(true, 0); $('play').focus({ preventScroll: true }); }; $('run').onclick = go;
-  $('play').onclick = () => { if ($('big').hidden) play(!playing); else play(true, 0); };
+  $('big').onclick = () => { play(true, 0); $('play').focus({ preventScroll: true }); reveal(); }; $('run').onclick = go;
+  $('play').onclick = () => { if ($('big').hidden) play(!playing); else play(true, 0); if (playing) reveal(); };
   $('scrub').oninput = e => play(false, e.target.value / 1000 * show.end);
   $('slow').onclick = () => $('slow').setAttribute('aria-pressed', $('slow').getAttribute('aria-pressed') !== 'true');
   const sound = on => { SOUND.on = on; if (!on) SOUND.hush(); $('snd').setAttribute('aria-pressed', on); $('snd').title = on ? 'Sound is on' : 'Sound is off'; };
   $('snd').onclick = () => { mem.mute = SOUND.on; save(); sound(!mem.mute); SOUND.wake(); }; sound(!mem.mute);
   $('reset').onclick = () => { given = null; code.value = L().code; changed(); go(); };
-  $('goals').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.hint) { const h = $('goals').querySelector(`.hint[data-i="${b.dataset.hint}"]`); h.hidden = !h.hidden; } else { code.value = given = L().goals[b.dataset.ans].answer; changed(); go(); $('ed').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); } };
+  $('goals').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.hint) { const h = $('goals').querySelector(`.hint[data-i="${b.dataset.hint}"]`); h.hidden = !h.hidden; } else { code.value = given = L().goals[b.dataset.ans].answer; changed(); go(); if (!stack.matches) $('ed').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); } };
   const theme = m => { document.documentElement.dataset.mode = m; $('mode').textContent = m === 'dark' ? 'Light theme' : 'Dark theme'; stage.theme(); };
   $('mode').onclick = () => { mem.mode = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark'; save(); theme(mem.mode); };
   theme(document.documentElement.dataset.mode);

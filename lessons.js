@@ -9,9 +9,12 @@ const U = r => {
     did: (name, s) => r.motions.filter(m => m.name === name && (s === undefined || m.shape === s.id)),
     overlap: (a, b) => a && b && a.t0 < b.t1 - .01 && b.t0 < a.t1 - .01,
     kind: k => r.shapes.filter(s => s.kind === k),
+    text: s => s.tracks.Text[0].to, texts: s => s.tracks.Text.map(t => t.to), said: t => r.prints.some(p => p.text.includes(t)), senders: () => new Set(r.motions.filter(m => m.name === 'SendTo').map(m => m.shape)),
     names: s => { const live = new Map(); r.binds.forEach(b => live.set(b.cell, b)); return new Set([...live.values()].filter(b => b.shape === s.id).map(b => b.name)).size; }
   };
 };
+// The groups in the bar at the top. A topic without a cat belongs to the basics.
+const CATS = [['basics', 'Basics'], ['crud', 'CRUD'], ['di', 'Dependency injection'], ['patterns', 'Patterns'], ['arch', 'Architecture'], ['free', 'Free play']];
 const LESSONS = [
   {
     id: 'loops', tab: 'Loops', title: 'A loop repeats the work, so you write it once',
@@ -235,7 +238,7 @@ await Task.WhenAll(sun.MoveTo(780, 150), moon.MoveTo(780, 350));
 await Task.WhenAll(sun.MoveTo(120, 150), moon.MoveTo(120, 350));` }]
   },
   {
-    id: 'free', tab: 'Free play', title: 'Now make something of your own',
+    id: 'free', cat: 'free', tab: 'Free play', title: 'Now make something of your own',
     what: 'Everything from the other topics works here together: loops, lists, methods, LINQ and await. This example puts 24 balls in a circle and opens it like a flower.',
     imagine: 'you are directing a stage show. You decide who appears, where they stand, and who moves when.',
     stage: 'Every ball gets its own angle. Cos and Sin turn that angle into a place on a circle.',

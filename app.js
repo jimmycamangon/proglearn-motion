@@ -3,22 +3,23 @@
   let mem = {}; try { mem = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {} mem.code ??= {}; mem.done ??= {};
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const paint = s => s.replace(/(\/\/.*)|(\$?"(?:\\.|[^"\\])*"?)|\b(\d+(?:\.\d+)?)\b|\b(var|new|for|foreach|in|if|else|while|do|return|break|continue|async|await|int|double|string|bool|void|true|false|null|is|not|static)\b|[&<>]/g, (m, c, q, d, k) => (c ? `<q>${esc(m)}</q>` : q ? `<em>${esc(m)}</em>` : d ? `<s>${m}</s>` : k ? `<i>${m}</i>` : esc(m)));
+  const paint = s => s.replace(/(\/\/.*)|(\$?"(?:\\.|[^"\\])*"?)|\b(\d+(?:\.\d+)?)\b|\b(var|new|for|foreach|in|if|else|while|do|return|break|continue|async|await|int|double|string|bool|void|true|false|null|is|not|static|class|interface|record|enum|public|private|protected|internal|readonly|override|virtual|abstract|const|this|base|throw|try|catch|finally|switch|case|default|using|out|required|get|set|init|when|with|nameof|decimal)\b|[&<>]/g, (m, c, q, d, k) => (c ? `<q>${esc(m)}</q>` : q ? `<em>${esc(m)}</em>` : d ? `<s>${m}</s>` : k ? `<i>${m}</i>` : esc(m)));
   const stage = STAGE.make($('c'));
   let at = 0, phase = 'learn', show = null, P = 0, playing = false, prev = 0, raf = 0, seed = 7, mark = -1, errLine = 0, typing = 0, given = null, cheer = false, follow = false;
-  const L = () => LESSONS[at], code = $('code');
+  const L = () => LESSONS[at], code = $('code'), cat = l => l.cat || 'basics', full = l => l.goals.length > 0 && l.goals.every((g, i) => mem.done[l.id]?.[i]);
 
-  // ---------- phones: keep the running code in view under the stage ----------
+  // ---------- keep the running code in view: under the stage on phones, beside it on wide screens ----------
   const stack = matchMedia('(max-width:600px),(max-width:900px) and (orientation:portrait)');
   let target = 0, since = 0; // where the page is sliding to, and since when
-  const under = e => e.getBoundingClientRect().top + scrollY - $('show').offsetHeight - 4, listing = () => $(phase === 'learn' ? 'read' : 'ed');
+  const cover = () => (stack.matches ? $('show').offsetHeight : 0), under = e => e.getBoundingClientRect().top + scrollY - cover() - 4, listing = () => $(phase === 'learn' ? 'read' : 'ed');
   function slide(y, smooth = true) { target = Math.round(Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight))); since = performance.now(); scrollTo({ top: target, behavior: smooth && !calm.matches ? 'smooth' : 'instant' }); }
-  function reveal() { if (!stack.matches) return; follow = true; slide(under(listing())); }
+  // While you play with long code the page does not chase the lines, because they run too fast to read there.
+  function reveal() { follow = phase === 'learn' || (stack.matches && L().code.split('\n').length <= 24); if (stack.matches) slide(under(listing())); else target = scrollY; }
   // Called on every frame while playing. A slide on its way gets time to finish; if it hangs, jump there.
   function keep() {
     const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!e) return; const moving = Math.abs(scrollY - target) > 2;
     if (moving && performance.now() - since > 700) slide(target, false);
-    const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < $('show').offsetHeight || b.bottom + off > innerHeight - 16) slide(Math.max(under(listing()), under(e) - 60));
+    const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < cover() || b.bottom + off > innerHeight - 16) slide(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3)));
   }
   for (const k of ['touchmove', 'wheel']) addEventListener(k, () => { follow = false; }, { passive: true });
 
@@ -39,10 +40,10 @@
   function play(on, from) { cancelAnimationFrame(raf); SOUND.hush(); playing = on; $('big').hidden = true; if (from !== undefined) P = from; if (on) { if (P >= show.end) P = 0; if (calm.matches && from === 0 && phase === 'work') finish(); else { SOUND.begin(show, P, speed()); prev = performance.now(); raf = requestAnimationFrame(tick); } } frame(); }
 
   function timeline(r) {
-    const rows = new Map(), nm = s => r.binds.find(b => b.shape === s.id)?.name, twice = {}; r.shapes.forEach(s => { const x = nm(s) || s.kind.toLowerCase(); (twice[x] ??= []).push(s.id); });
-    for (const m of r.motions) { let key = 'delay', label = 'Delay', bg = 'var(--soft)'; if (m.shape !== null) { const s = r.shapes[m.shape], x = nm(s) || s.kind.toLowerCase(); key = m.shape; label = twice[x].length > 1 ? `${x} ${twice[x].indexOf(s.id) + 1}` : x; const c = s.tracks.Color; let i = c.length - 1; while (i > 0 && c[i].n > m.n) i--; bg = `rgb(${STAGE.rgb(c[i].to).join()})`; } if (!rows.has(key)) rows.set(key, { label, bars: [] }); rows.get(key).bars.push({ m, bg }); }
+    const rows = new Map(), label1 = s => r.binds.find(b => b.shape === s.id)?.name || s.tracks.Text[0].to || s.kind.toLowerCase(), twice = {}; r.shapes.forEach(s => { const x = label1(s); (twice[x] ??= []).push(s.id); });
+    for (const m of r.motions) { let key = 'delay', label = 'Delay', bg = 'var(--soft)'; if (m.shape !== null) { const s = r.shapes[m.shape], x = label1(s); key = m.shape; label = twice[x].length > 1 ? `${x} ${twice[x].indexOf(s.id) + 1}` : x; const c = s.tracks.Color; let i = c.length - 1; while (i > 0 && c[i].n > m.n) i--; bg = `rgb(${STAGE.rgb(c[i].to).join()})`; } if (!rows.has(key)) rows.set(key, { label, bars: [] }); rows.get(key).bars.push({ m, bg }); }
     $('sum').textContent = `${r.total.toFixed(1)} s in total${r.cut ? ' (stopped there)' : ''}`; const w = r.total || 1;
-    $('tl').innerHTML = rows.size ? [...rows.values()].slice(0, 60).map(q => `<div class="tr"><span>${esc(q.label)}</span><div class="lane">${q.bars.slice(0, 200).map(({ m, bg }) => `<i style="left:${m.t0 / w * 100}%;width:${(m.t1 - m.t0) / w * 100}%;background:${bg}" title="${m.name}, ${m.t0.toFixed(1)} to ${m.t1.toFixed(1)} s">${m.name}</i>`).join('')}<u></u></div></div>`).join('') : '<p class="note">No moves yet. Try await ball.Jump();</p>';
+    $('tl').innerHTML = rows.size ? [...rows.values()].slice(0, 60).map(q => `<div class="tr"><span>${esc(q.label)}</span><div class="lane">${q.bars.slice(0, 200).map(({ m, bg }) => `<i style="left:${m.t0 / w * 100}%;width:${(m.t1 - m.t0) / w * 100}%;--c:${bg}" title="${m.name}, ${m.t0.toFixed(1)} to ${m.t1.toFixed(1)} s">${m.name}</i>`).join('')}<u></u></div></div>`).join('') : '<p class="note">No moves yet. Try await ball.Jump();</p>';
   }
 
   // ---------- running ----------
@@ -60,7 +61,7 @@
   }
   function goals(r, src) {
     const l = L(), d = mem.done[l.id] ??= []; let fresh = -1;
-    if (r) l.goals.forEach((g, i) => { if (!d[i] && src !== given && g.ok(r, U(r))) { d[i] = 1; fresh = i; } }); if (fresh >= 0) { save(); cheer = true; }
+    if (r) l.goals.forEach((g, i) => { if (!d[i] && src !== given && g.ok(r, U(r))) { d[i] = 1; fresh = i; } }); if (fresh >= 0) { save(); cheer = true; bars(); }
     const left = l.goals.filter((g, i) => !d[i]).length; $('gbox').hidden = !l.goals.length;
     $('say').textContent = phase !== 'work' ? $('say').textContent : r && src === given ? "This is one way to do it. Change something to make it yours." : fresh >= 0 ? (left ? 'You reached a goal. Try the next one.' : 'You reached every goal in this topic.') : l.goals.length ? 'Change the code and watch what happens.' : 'Change anything you like.';
     const keep = [...$('goals').querySelectorAll('.hint:not([hidden])')].map(e => e.dataset.i);
@@ -103,13 +104,22 @@
   document.addEventListener('selectionchange', () => { if (document.activeElement === code) knob(); });
 
   // ---------- topics ----------
+  // Two rows: the groups, and under them the topics of the group you are in.
+  function bars() {
+    const now = cat(L()), tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Done"><path d="M5 12.5l5 5 9-11"/></svg>', mine = c => LESSONS.filter(l => cat(l) === c), mid = (n, b) => { n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; };
+    $('cats').innerHTML = CATS.map(([id, name]) => `<button data-cat="${id}" aria-current="${id === now}">${name}${mine(id).every(full) ? tick : ''}</button>`).join('');
+    $('tabs').innerHTML = mine(now).map(x => `<button id="t-${x.id}" data-i="${LESSONS.indexOf(x)}" aria-current="${x === L()}">${esc(x.tab)}${full(x) ? tick : ''}</button>`).join('');
+    $('tabs').hidden = mine(now).length < 2; mid($('cats'), $('cats').querySelector('[aria-current=true]')); if (!$('tabs').hidden) mid($('tabs'), $('t-' + L().id));
+    const next = LESSONS[at + 1]; $('next').hidden = !next; if (next) $('next').textContent = `Next: ${next.tab}`;
+  }
   const go = () => { seed = 1 + Math.floor(Math.random() * 1e6); if (!run().error) play(true, 0); reveal(); };
   function open(i, ph) {
     at = i; phase = ph; cheer = false; const l = L(); mem.last = l.id; save(); playing = false; clearTimeout(typing);
-    $('tabs').innerHTML = LESSONS.map((x, j) => `<button id="t-${x.id}" data-i="${j}" aria-current="${j === i}">${esc(x.tab)}</button>`).join(''); { const n = $('tabs'), b = $('t-' + l.id); n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; }
+    bars();
     $('learn').hidden = ph !== 'learn'; $('work').hidden = ph !== 'work'; $('pA').setAttribute('aria-selected', ph === 'learn'); $('pB').setAttribute('aria-selected', ph === 'work');
     if (ph === 'learn') {
       $('title').textContent = l.title; $('what').textContent = l.what; $('im').innerHTML = `<b>Imagine</b> ${esc(l.imagine)}`; $('on').innerHTML = `<b>On the stage:</b> ${esc(l.stage)}`;
+      $('job').hidden = $('proj').hidden = !l.real; $('proj').open = false; if (l.real) { $('job').innerHTML = `<b>At work:</b> ${esc(l.job)}`; $('real').innerHTML = l.real.split('\n').map(paint).join('\n'); }
       $('lines').innerHTML = l.code.split('\n').map((x, j) => `<span>${paint(x) || ' '}${l.notes[j] ? `<small style="padding-left:${/^ */.exec(x)[0].length}ch">${esc(l.notes[j])}</small>` : ''}</span>`).join('');
       run({ still: true }); $('big').hidden = false; $('big').textContent = 'Watch it run'; frame();
     } else { code.value = mem.code[l.id] ?? l.code; errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(l.code); show = STAGE.plan(ok, quick); stage.load(show); timeline(ok); P = show.end; frame(); }
@@ -119,6 +129,8 @@
   const fromHash = () => { const m = /^#(\w+?)(-play)?$/.exec(location.hash), i = m ? LESSONS.findIndex(l => l.id === m[1]) : -1; return i < 0 ? null : [i, m[2] ? 'work' : 'learn']; };
   addEventListener('hashchange', () => { const h = fromHash(); if (h) open(...h); });
 
+  $('cats').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.cat === cat(L())) return; const l = LESSONS.filter(x => cat(x) === b.dataset.cat); jump(LESSONS.indexOf(l.find(x => !full(x)) || l[0])); $('cats').querySelector('[aria-current=true]').focus({ preventScroll: true }); };
+  $('next').onclick = () => { jump(at + 1); $('pA').focus({ preventScroll: true }); };
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) jump(+b.dataset.i); };
   $('pA').onclick = () => jump(at); $('pB').onclick = $('ready').onclick = () => jump(at, 'work');
   $('big').onclick = () => { play(true, 0); $('play').focus({ preventScroll: true }); reveal(); }; $('run').onclick = go;
@@ -129,11 +141,12 @@
   $('snd').onclick = () => { mem.mute = SOUND.on; save(); sound(!mem.mute); SOUND.wake(); }; sound(!mem.mute);
   $('reset').onclick = () => { given = null; code.value = L().code; changed(); go(); };
   $('goals').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.hint) { const h = $('goals').querySelector(`.hint[data-i="${b.dataset.hint}"]`); h.hidden = !h.hidden; } else { code.value = given = L().goals[b.dataset.ans].answer; changed(); go(); if (!stack.matches) $('ed').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); } };
-  const theme = m => { document.documentElement.dataset.mode = m; $('mode').textContent = m === 'dark' ? 'Light theme' : 'Dark theme'; stage.theme(); };
+  const theme = m => { document.documentElement.dataset.mode = m; document.documentElement.style.setProperty('color-scheme', m, 'important'); $('mode').title = `Switch to ${m === 'dark' ? 'light' : 'dark'} theme`; $('mode').setAttribute('aria-label', $('mode').title); stage.theme(); };
   $('mode').onclick = () => { mem.mode = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark'; save(); theme(mem.mode); };
   theme(document.documentElement.dataset.mode);
 
   // A new version of the page puts you back where you were, with your code.
-  const start = d => { const h = fromHash(); if (d && LESSONS[d.at]) { if (d.phase === 'work') mem.code[LESSONS[d.at].id] = d.code; open(d.at, d.phase); } else if (h) open(...h); else open(Math.max(0, LESSONS.findIndex(l => l.id === mem.last)), 'learn'); };
-  const hot = window.claude?.hot; hot?.snapshot?.(() => ({ at, phase, code: code.value })); if (hot?.ready) hot.ready(start); else start(hot?.data);
+  const OLD = ['loops', 'references', 'methods', 'linq', 'await', 'free'];
+  const start = d => { if (d) d = { ...d, at: LESSONS.findIndex(l => l.id === (d.id || OLD[d.at])) }; const h = fromHash(); if (d && LESSONS[d.at]) { if (d.phase === 'work') mem.code[LESSONS[d.at].id] = d.code; open(d.at, d.phase); } else if (h) open(...h); else open(Math.max(0, LESSONS.findIndex(l => l.id === mem.last)), 'learn'); };
+  const hot = window.claude?.hot; hot?.snapshot?.(() => ({ id: L().id, phase, code: code.value })); if (hot?.ready) hot.ready(start); else start(hot?.data);
 }

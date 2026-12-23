@@ -2,7 +2,16 @@
 
 A C# refresher where your code is the animation. Each topic is explained first. Then you edit real C# and watch the balls, boxes and stars do what your code says, with sound.
 
-Topics: loops, two names for one object, methods, LINQ, await, and free play.
+The topics are grouped the way you meet them in .NET work:
+
+- **Basics:** loops, references, methods, LINQ, await, classes, interfaces
+- **CRUD:** create, read, update, delete
+- **Dependency injection:** constructor injection, the container, lifetimes
+- **Patterns:** repository, strategy, decorator, observer
+- **Architecture:** layers, middleware, clean architecture, CQRS
+- **Free play**
+
+Each work topic also shows the same idea in ASP.NET code.
 
 ## Run it on your computer
 
@@ -21,7 +30,8 @@ There is nothing to install or build. The site is plain HTML and JavaScript.
 | File | What it does |
 |---|---|
 | `index.html` | The page and its styles |
-| `lessons.js` | The topics, explanations, goals and answers |
+| `lessons.js` | The categories and the basic topics, with explanations, goals and answers |
+| `work.js` | The topics from everyday work: CRUD, dependency injection, patterns, architecture |
 | `lang.js` | A small C# interpreter that runs the code in the browser |
 | `stage.js` | Draws the shapes and works out the timing |
 | `sound.js` | Makes the sound effects |
@@ -31,7 +41,7 @@ There is nothing to install or build. The site is plain HTML and JavaScript.
 
 ## Test it
 
-You need the .NET 9 SDK. The test compiles every lesson, every answer and a set of tricky snippets with real C#, then compares the results with the interpreter.
+You need the .NET 9 SDK with ASP.NET. The test compiles every lesson, every answer and a set of tricky snippets with real C#, then compares the results with the interpreter. The ASP.NET examples are compiled too, with a small stand-in for EF Core.
 
 ```
 node tests/compare.mjs
@@ -39,7 +49,7 @@ node tests/compare.mjs
 
 ## What the interpreter covers
 
-Variables, loops, `if`, methods, lists, LINQ and async. It does not cover your own classes, `switch`, `try` or `decimal` yet. The page says so when you use them.
+Classes, interfaces, records, enums, exceptions, `switch` and patterns, lists, dictionaries, LINQ, async, and a `ServiceCollection` that acts like the one in .NET. It does not cover `decimal`, structs, attributes, events or namespaces. The page says so when you use them.
 
 ## Privacy
 

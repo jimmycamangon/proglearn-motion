@@ -37,6 +37,7 @@ const SOUND = (() => {
     Spin(c, d, t, e) { air(c, d, t, { f: 500, f2: 1300, q: 2.4, dur: e.dur, peak: .85 * e.v, x: e.x, beat: Math.min(24, Math.max(3, e.turns * 5 / e.dur)) }); },
     FadeTo(c, d, t, e) { const up = e.to >= e.from; for (const k of [1, 1.503]) tone(c, d, t, { f: (up ? 440 : 660) * k, f2: (up ? 660 : 440) * k, dur: e.dur + .3, slide: e.dur, attack: e.dur * .3, peak: .08 * e.v, x: e.x }); },
     Jump(c, d, t, e) { const f = pitch(e.size) * .8; tone(c, d, t, { type: WAVE[e.kind], f, f2: f * 1.9, slide: Math.min(.3, e.dur * .5), dur: Math.max(.12, e.dur * .75), peak: .24 * e.v, x: e.x }); },
+    SendTo(c, d, t, e) { air(c, d, t, { f: 900, f2: 2100, q: 3, dur: e.dur, peak: .5 * e.v, x: e.x, x2: e.x2 }); tone(c, d, t + e.dur * .92, { f: note(11), dur: .4, peak: .17 * e.v, x: e.x2 }); },
     land(c, d, t, e) { const low = 1.5 - Math.min(1, e.size / 200); tone(c, d, t, { f: 230 * low, f2: 105 * low, dur: .18, peak: .42 * e.v, x: e.x }); air(c, d, t, { f: 240, f2: 420, top: .1, dur: .07, peak: .3 * e.v, x: e.x }); },
     Color(c, d, t, e) { const f = note(10 + e.key % 7); tone(c, d, t, { f, dur: .5, peak: .13 * e.v, x: e.x }); tone(c, d, t + .07, { f: f * 1.5, dur: .6, peak: .1 * e.v, x: e.x }); },
     set(c, d, t, e) { tone(c, d, t, { type: 'triangle', f: 520, f2: 380, dur: .1, peak: .24 * e.v, x: e.x }); },
@@ -60,6 +61,7 @@ const SOUND = (() => {
     for (const m of r.motions) {
       if (m.shape === null) { add(m.p, 'Delay', { q: m.q }); continue; } const s = r.shapes[m.shape], o = { ...look(s, m.n), q: m.q }, tr = k => was(s, k, m.n);
       if (m.name === 'MoveTo') { const X = tr('X'), Y = tr('Y'); Object.assign(o, { x: X.from, x2: X.to, far: Math.hypot(X.to - X.from, Y.to - Y.from) }); if (o.far < 1) continue; }
+      if (m.name === 'SendTo') o.x2 = look(r.shapes[m.to], m.n).x;
       if (m.name === 'GrowTo' || m.name === 'FadeTo') { const T = tr(m.name === 'GrowTo' ? 'Size' : 'Opacity'); o.from = T.from; o.to = T.to; } if (m.name === 'Spin') { const T = tr('Rotation'); o.turns = Math.abs(T.to - T.from) / 360; }
       add(m.p, m.name, o); if (m.name === 'Jump') add(m.q, 'land', { ...o, q: m.q });
     }

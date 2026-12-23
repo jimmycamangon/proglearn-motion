@@ -1,32 +1,36 @@
 {
   const $ = id => document.getElementById(id), KEY = 'motion.v1', calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let mem = {}; try { mem = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {} mem.code ??= {}; mem.done ??= {};
-  // The lessons got new scenes. Code saved for the old ones does not fit them, so it is put aside in mem.old.
-  const VERSION = 2; if ((mem.v || 1) < VERSION) { const { free, ...old } = mem.code; if (Object.keys(old).length) mem.old = old; mem.code = free === undefined ? {} : { free }; mem.v = VERSION; }
+  let mem = {}; try { mem = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {} mem.code ??= {}; mem.done ??= {}; mem.draw ??= {}; mem.quiz ??= {};
+  // The lessons got new scenes. Code saved for the old ones does not fit them, so it is put aside in mem.old (from version 1) or mem.old2.
+  const VERSION = 3; if ((mem.v || 1) < VERSION) { const { free, ...old } = mem.code; if (Object.keys(old).length) mem[(mem.v || 1) < 2 ? 'old' : 'old2'] = old; mem.code = free === undefined ? {} : { free }; mem.v = VERSION; }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const paint = s => s.replace(/(\/\/.*)|(\$?"(?:\\.|[^"\\])*"?)|\b(\d+(?:\.\d+)?)\b|\b(var|new|for|foreach|in|if|else|while|do|return|break|continue|async|await|int|double|string|bool|void|true|false|null|is|not|static|class|interface|record|enum|public|private|protected|internal|readonly|override|virtual|abstract|const|this|base|throw|try|catch|finally|switch|case|default|using|out|required|get|set|init|when|with|nameof|decimal)\b|[&<>]/g, (m, c, q, d, k) => (c ? `<q>${esc(m)}</q>` : q ? `<em>${esc(m)}</em>` : d ? `<s>${m}</s>` : k ? `<i>${m}</i>` : esc(m)));
   const stage = STAGE.make($('c'));
   let at = 0, phase = 'learn', show = null, P = 0, playing = false, prev = 0, raf = 0, seed = 7, mark = -1, errLine = 0, typing = 0, given = null, cheer = false, follow = false;
+  let stop = Infinity, asks = [], ask = null; const passed = new Set(); // stop: where a single step ends. asks: the questions in this run. ask: the one on screen now.
   const L = () => LESSONS[at], code = $('code'), cat = l => l.cat || 'basics', full = l => l.goals.length > 0 && l.goals.every((g, i) => mem.done[l.id]?.[i]);
 
   // ---------- keep the running code in view: under the stage on phones, beside it on wide screens ----------
   const stack = matchMedia('(max-width:600px),(max-width:900px) and (orientation:portrait)');
   let target = 0, since = 0; // where the page is sliding to, and since when
-  const cover = () => (stack.matches ? $('show').offsetHeight : 0), under = e => e.getBoundingClientRect().top + scrollY - cover() - 4, listing = () => $(phase === 'learn' ? 'read' : 'ed');
+  const cover = () => (stack.matches ? $('show').offsetHeight : 0), under = e => e.getBoundingClientRect().top + scrollY - cover() - 4, listing = () => $(phase === 'learn' ? 'read' : L().goals.length ? 'gbox' : 'ed');
   // On upright phones the buttons and the slider stay at the bottom of the screen.
   const floor = () => innerHeight - 16 - (stack.matches ? $('ctl').offsetHeight : 0);
   // While the keyboard is open there is only room for the stage and the code.
   const vv = window.visualViewport, typed = () => document.body.classList.toggle('typing', document.activeElement === $('code') && !!vv && innerHeight - vv.height * vv.scale > 120); vv?.addEventListener('resize', typed); for (const k of ['focus', 'blur']) $('code').addEventListener(k, typed);
   const clamp = y => Math.round(Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)));
-  function slide(y, smooth = true) { target = clamp(y); since = performance.now(); scrollTo({ top: target, behavior: smooth && !calm.matches ? 'smooth' : 'instant' }); }
+  function slide(y, smooth = true) {
+    const to = target = clamp(y); since = performance.now(); scrollTo({ top: to, behavior: smooth && !calm.matches ? 'smooth' : 'instant' });
+    if (smooth) setTimeout(() => { if (follow && target === to && !chase && Math.abs(scrollY - to) > 2) scrollTo({ top: to, behavior: 'instant' }); }, 900); // in case the slide got stuck
+  }
   // While you play with long code the page does not chase the lines, because they run too fast to read there.
-  function reveal() { follow = phase === 'learn' || (stack.matches && L().code.split('\n').length <= 24); if (stack.matches) slide(under(listing())); else target = scrollY; }
+  function reveal() { follow = phase === 'learn' || (stack.matches && parts()[0].split('\n').length <= 24); if (stack.matches) slide(under(listing())); else target = scrollY; }
   // Called on every frame while playing. A slide on its way gets time to finish; if it hangs, jump there.
   function keep() {
     const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!e) return; const moving = Math.abs(scrollY - target) > 2;
     if (moving && performance.now() - since > 700) slide(target, false);
-    const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < cover() || b.bottom + off > floor()) slide(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3)));
+    const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < cover() || b.bottom + off > floor()) slide(Math.max(under(listing()), under(e) - (stack.matches ? (ask ? 8 : 60) : innerHeight * .3)));
   }
   // Dragging the slider walks through the code: the page glides to the line that did this part.
   // The place to go changes all the time, so this moves a bit every frame instead of using the browser's own smooth scroll.
@@ -47,17 +51,49 @@
   const guided = (line, seen, all, e) => { if (e) return extra(e, true); const note = L().notes[line - 1] || ''; return seen > 1 ? Math.min(.45, 6 / all) : note ? 1 + note.length * .034 : .3; };
   const quick = (line, seen, all, e) => e ? extra(e, false) : Math.min(.16, 1.8 / all);
   function frame() {
-    if (!show) return; stage.seek(P); const s = show.seg(P), T = show.time(P), over = P >= show.end;
-    $('scrub').value = Math.round(P / show.end * 1000); $('play').textContent = playing ? 'Pause' : over ? 'Replay' : 'Play';
+    if (!show) return; stage.seek(P); const idle = !$('big').hidden, s = show.seg(P), T = idle ? 0 : show.time(P), over = P >= show.end;
+    $('scrub').value = idle ? 0 : Math.round(P / show.end * 1000); $('play').textContent = playing ? 'Pause' : over && !idle ? 'Replay' : 'Play';
     for (const u of $('tl').querySelectorAll('u')) u.style.left = show.r.total ? `${T / show.r.total * 100}%` : '0';
-    const line = P <= 0 || (over && phase === 'work') ? 0 : s.line; if (line !== mark) { mark = line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
+    $('scrub').setAttribute('aria-valuetext', `${Math.round(P / show.end * 100)}%`);
+    const line = idle || P <= 0 || (over && phase === 'work') ? 0 : s.line; if (line !== mark) { mark = line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
     if (follow && playing && line) keep();
-    if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = !$('big').hidden ? 'Read about it first, or watch it run line by line.' : over ? 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''; }
+    if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = ask ? 'Your guess first. This line has not run yet.' : !$('big').hidden ? 'Read about it first, or watch it run line by line.' : P <= 0 ? 'Press Next to go one line at a time.' : over ? 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''; }
     const out = show.r.prints.filter(q => q.p <= P); $('con').hidden = !show.r.prints.length; if (out.length !== +$('con').dataset.n || !out.length) { $('con').dataset.n = out.length; $('con').innerHTML = '<b>Console</b>' + (esc(out.map(q => q.text).join('\n')) || ' '); $('con').scrollTop = 1e6; }
   }
   const speed = () => ($('slow').getAttribute('aria-pressed') === 'true' ? .35 : 1), finish = () => { P = show.end; playing = false; if (cheer) SOUND.fire({ name: 'goal', v: 1 }, 1); cheer = false; };
-  function tick(now) { if (!playing) return; const from = P; P += Math.min(60, now - prev) / 1000 * speed(); prev = now; SOUND.step(from, P, speed()); if (P >= show.end) finish(); frame(); if (playing) raf = requestAnimationFrame(tick); }
-  function play(on, from) { cancelAnimationFrame(raf); SOUND.hush(); playing = on; $('big').hidden = true; if (from !== undefined) P = from; if (on) { if (P >= show.end) P = 0; if (calm.matches && from === 0 && phase === 'work') finish(); else { SOUND.begin(show, P, speed()); prev = performance.now(); raf = requestAnimationFrame(tick); } } frame(); }
+  function tick(now) {
+    if (!playing) return; const from = P, s = show.seg(P), rest = stop < Infinity && !s.ev && P < s.p + s.h ? 4 : 1; // step by step there is no need to wait for the reader
+    P = Math.min(stop, P + Math.min(60, now - prev) / 1000 * speed() * rest); prev = now; const a = asks.find(a => a.p >= from && a.p < P && !passed.has(a.key)); if (a) P = a.p + .0005;
+    SOUND.step(from, P, speed()); if (a) { pose(a); return; } if (P >= show.end) finish(); else if (P >= stop) playing = false; frame(); if (playing) raf = requestAnimationFrame(tick);
+  }
+  function play(on, from, until = Infinity) { cancelAnimationFrame(raf); SOUND.hush(); shut(); playing = on; stop = until; $('big').hidden = true; if (from !== undefined) P = from; if (on) { if (P >= show.end) P = 0; if (calm.matches && from === 0 && phase === 'work' && until === Infinity) finish(); else { SOUND.begin(show, P, speed()); prev = performance.now(); raf = requestAnimationFrame(tick); } } frame(); }
+
+  // One step is one line that runs, with everything it sets off.
+  function next() {
+    if (ask) { passed.add(ask.key); return play(true, undefined, stop); }
+    if (playing && stop < Infinity) { P = stop; if (P >= show.end) { finish(); return frame(); } }
+    const fresh = !$('big').hidden || P >= show.end, from = fresh ? 0 : P; if (fresh) reveal(); if (!follow) { follow = true; target = scrollY; }
+    const e = show.edges.find(e => e > from + .002); play(true, from, e === undefined ? show.end : e - .001);
+  }
+  function back() { if (!$('big').hidden) return; play(false); P = Math.max(0, (show.edges.filter(e => e <= P).at(-1) || 0) - .001); frame(); walk(); }
+
+  // ---------- questions: the run stops before an important line and asks what will happen ----------
+  function pose(a) {
+    playing = false; ask = a; const q = a.q, mix = q.a.map((text, i) => ({ text, i, r: Math.random() })).sort((x, y) => x.r - y.r); document.body.classList.add('asking');
+    $('ask').innerHTML = `<div class="q"><p id="askq" tabindex="-1">${esc(q.q)}</p><button class="link" data-skip>Skip</button></div><div class="opts">${mix.map(o => `<button data-a="${o.i}">${esc(o.text)}</button>`).join('')}</div><div role="status"></div>`;
+    $('ask').hidden = false; frame(); SOUND.fire({ name: 'name', v: 1, x: 450 }, .1); $('askq').focus({ preventScroll: true }); if (follow) keep(); if (!stack.matches) $('ctl').scrollIntoView({ block: 'nearest' });
+  }
+  function shut() { if (!ask) return; const had = $('ask').contains(document.activeElement); ask = null; $('ask').hidden = true; document.body.classList.remove('asking'); if (had) $('play').focus({ preventScroll: true }); }
+  $('ask').onclick = e => {
+    const b = e.target.closest('button'); if (!b || !ask) return; if ('skip' in b.dataset) { passed.add(ask.key); return play(true, undefined, stop); } if ('on' in b.dataset) return play(true, undefined, stop);
+    const right = b.dataset.a === '0', id = L().id; if (right) { (mem.quiz[id] ??= [])[ask.i] = 1; passed.add(ask.key); save(); }
+    for (const x of $('ask').querySelectorAll('[data-a]')) { x.disabled = true; x.classList.add(x.dataset.a === '0' ? 'yes' : x === b ? 'no' : 'other'); }
+    $('ask').querySelector('[data-skip]').hidden = true; $('ask').querySelector('[role=status]').innerHTML = `<p><b class="${right ? 'good' : 'bad'}">${right ? 'Right.' : 'Not quite.'}</b> ${esc(ask.q.why)}</p><button class="go" data-on>Watch it happen</button>`;
+    $('say').textContent = right ? 'You saw it coming.' : 'Now watch what really happens.'; SOUND.fire(right ? { name: 'goal', v: .7 } : { name: 'check', v: 1.4, ok: false, x: 450 }, .2); $('ask').querySelector('[data-on]').focus({ preventScroll: true }); if (follow) keep();
+  };
+  function questions(l) {
+    const src = l.code.split('\n'); return (ASKS[l.id] || []).map((q, i) => { const line = src.map((x, j) => (x.includes(q.at) ? j + 1 : 0)).filter(Boolean)[(q.pick || 1) - 1], s = show.segs.filter(s => !s.ev && s.line === line)[(q.on || 1) - 1]; return s && { q, i, key: `${l.id}.${i}`, p: s.p }; }).filter(a => a && !mem.quiz[l.id]?.[a.i]).sort((a, b) => a.p - b.p);
+  }
 
   function timeline(r) {
     const rows = new Map(), label1 = s => r.binds.find(b => b.shape === s.id)?.name || s.tracks.Text[0].to?.split('\n')[0] || s.kind.toLowerCase(), twice = {}; r.shapes.forEach(s => { const x = label1(s); (twice[x] ??= []).push(s.id); });
@@ -66,27 +102,40 @@
     $('tl').innerHTML = rows.size ? [...rows.values()].slice(0, 60).map(q => `<div class="tr"><span>${esc(q.label)}</span><div class="lane">${q.bars.slice(0, 200).map(({ m, bg }) => `<i style="left:${m.t0 / w * 100}%;width:${(m.t1 - m.t0) / w * 100}%;--c:${bg}" title="${m.name}, ${m.t0.toFixed(1)} to ${m.t1.toFixed(1)} s">${m.name}</i>`).join('')}<u></u></div></div>`).join('') : '<p class="note">No moves yet. Try await ball.Jump();</p>';
   }
 
+  // ---------- the drawing code: part of every program, but out of sight until you ask for it ----------
+  let shown = false, hid = '';
+  function parts() { if (phase === 'learn') return [L().code, L().draw || '']; if (!shown) return [code.value, hid]; const i = code.value.indexOf(MARK); return i < 0 ? [code.value, ''] : [code.value.slice(0, i).trimEnd(), code.value.slice(i)]; }
+  function fill(c, d) { hid = d; code.value = shown ? whole(L(), c, d) : c; $('dtog').hidden = !L().draw; $('dtog').textContent = shown ? 'Hide drawing code' : 'Show drawing code'; $('dtog').setAttribute('aria-pressed', shown); }
+  $('dtog').onclick = () => { const p = parts(); shown = !shown; fill(...p); errLine = 0; draw(); knob(); run({ still: true }); };
+
   // ---------- running ----------
   function run({ still = false } = {}) {
-    clearTimeout(typing); SOUND.hush(); const src = phase === 'learn' ? L().code : code.value, r = CS.run(src, { seed });
-    errLine = r.error ? r.error.line : 0; $('err').hidden = !r.error; if (r.error) $('err').innerHTML = `${r.error.line ? `Line ${r.error.line}: ` : ''}${esc(r.error.text)} ${r.error.code ? `<small>${esc(r.error.code)}</small>` : ''}`;
-    if (phase === 'work') { if (src === L().code) delete mem.code[L().id]; else mem.code[L().id] = src; save(); draw(); }
+    clearTimeout(typing); SOUND.hush(); shut(); const [mine, art] = parts(), src = whole(L(), mine, art), size = mine.split('\n').length, r = CS.run(src, { seed });
+    errLine = r.error ? r.error.line : 0; $('err').hidden = !r.error; if (r.error) $('err').innerHTML = `${r.error.line ? `Line ${r.error.line}${r.error.line > size ? ' (in the drawing code)' : ''}: ` : ''}${esc(r.error.text)} ${r.error.code ? `<small>${esc(r.error.code)}</small>` : ''}`;
+    if (phase === 'work') { const id = L().id; if (mine === L().code) delete mem.code[id]; else mem.code[id] = mine; if (art === (L().draw || '')) delete mem.draw[id]; else mem.draw[id] = art; save(); draw(); }
     if (r.error) { $('tips').hidden = true; playing = false; if (show) frame(); return r; }
     const unknown = new Set(); r.shapes.forEach(s => s.tracks.Color.forEach(t => !STAGE.rgb(t.to).ok && unknown.add(t.to)));
     const odd = new Set(); r.shapes.forEach(s => s.tracks.Icon.forEach(t => t.to && !Object.hasOwn(ICONS, t.to) && odd.add(t.to)));
     const tips = [...r.hints.map(h => h.text), ...[...odd].map(c => `There is no picture called "${c}". Click the word to see all of them.`), ...[...unknown].map(c => `I don't know the colour "${c}". Try gold, rose, teal, sky or lilac.`)]; if (r.cut) tips.push('This would go on forever, so the stage stops after 30 seconds.');
     $('tips').hidden = !tips.length || phase === 'learn'; $('tips').textContent = tips.slice(0, 3).join(' ');
-    const wasEnd = show && P >= show.end; show = STAGE.plan(r, phase === 'learn' ? guided : quick); stage.load(show); timeline(r); mark = -1;
+    const wasEnd = show && P >= show.end; show = STAGE.plan(r, phase === 'learn' ? guided : quick, size); stage.load(show); asks = phase === 'learn' ? questions(L()) : []; timeline(r); mark = -1;
     if (phase === 'work') goals(r, src);
     if (still) { P = show.end; playing = false; frame(); } return r;
   }
   function goals(r, src) {
     const l = L(), d = mem.done[l.id] ??= []; let fresh = -1;
-    if (r) l.goals.forEach((g, i) => { if (!d[i] && src !== given && g.ok(r, U(r))) { d[i] = 1; fresh = i; } }); if (fresh >= 0) { save(); cheer = true; bars(); }
-    const left = l.goals.filter((g, i) => !d[i]).length; $('gbox').hidden = !l.goals.length;
-    $('say').textContent = phase !== 'work' ? $('say').textContent : r && src === given ? "This is one way to do it. Change something to make it yours." : fresh >= 0 ? (left ? 'You reached a goal. Try the next one.' : 'You reached every goal in this topic.') : l.goals.length ? 'Change the code and watch what happens.' : 'Change anything you like.';
-    const keep = [...$('goals').querySelectorAll('.hint:not([hidden])')].map(e => e.dataset.i);
-    $('goals').innerHTML = l.goals.map((g, i) => `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="${d[i] ? 'ok' : ''}" aria-label="${d[i] ? 'Reached' : 'Not yet'}"><circle cx="12" cy="12" r="10"/>${d[i] ? '<path d="M7.5 12.5l3 3 6-6.5"/>' : ''}</svg><div><span class="${d[i] ? 'ok' : ''}">${esc(g.text)}</span><p class="hint" data-i="${i}" ${keep.includes(String(i)) ? '' : 'hidden'}>${esc(g.hint)}</p><div class="row"><button class="link" data-hint="${i}">Hint</button><button class="link" data-ans="${i}">Show the answer</button></div></div></li>`).join('');
+    if (r) l.goals.forEach((g, i) => { if (!d[i] && src !== given && g.ok(r, U(r))) { d[i] = 1; fresh = i; } }); if (fresh >= 0) { sel = fresh; save(); cheer = true; bars(); }
+    const left = l.goals.filter((g, i) => !d[i]).length;
+    $('say').textContent = phase !== 'work' ? $('say').textContent : r && src === given ? "This is one way to do it. Change something to make it yours." : fresh >= 0 ? (left ? 'You did it. Ready for the next challenge?' : 'You did every challenge in this topic.') : l.goals.length ? 'Change the code and watch what happens.' : 'Change anything you like.';
+    card();
+  }
+  // One challenge at a time, above the code. The numbered circles lead to the others.
+  let sel = 0; const hinted = new Set();
+  function card() {
+    const l = L(), n = l.goals.length, d = mem.done[l.id] || []; $('gbox').hidden = !n; if (!n) return; const more = LESSONS[at + 1];
+    $('ghead').firstElementChild.textContent = `Challenge ${sel + 1} of ${n}`; $('gtext').textContent = l.goals[sel].text; $('ghint').textContent = l.goals[sel].hint; $('ghint').hidden = !hinted.has(sel);
+    $('dots').innerHTML = l.goals.map((g, i) => `<button data-go="${i}" class="${d[i] ? 'ok' : ''}" aria-current="${i === sel}" aria-label="Challenge ${i + 1}${d[i] ? ', done' : ''}"><span>${d[i] ? '✓' : i + 1}</span></button>`).join('');
+    $('gact').innerHTML = d[sel] ? `<span class="ok">✓ You did it</span>${!full(l) ? '<button data-more>Next challenge</button>' : more ? `<button data-onward>Next topic: ${esc(more.tab)}</button>` : ''}` : `<button class="link" data-hint aria-expanded="${hinted.has(sel)}">${hinted.has(sel) ? 'Hide the hint' : 'Hint'}</button><button class="link" data-ans>Show the answer</button>`;
   }
 
   // ---------- editor ----------
@@ -132,19 +181,20 @@
     $('cats').innerHTML = CATS.map(([id, name]) => `<button data-cat="${id}" aria-current="${id === now}">${name}${mine(id).every(full) ? tick : ''}</button>`).join('');
     $('tabs').innerHTML = mine(now).map(x => `<button id="t-${x.id}" data-i="${LESSONS.indexOf(x)}" aria-current="${x === L()}">${esc(x.tab)}${full(x) ? tick : ''}</button>`).join('');
     $('tabs').hidden = mine(now).length < 2; mid($('cats'), $('cats').querySelector('[aria-current=true]')); if (!$('tabs').hidden) mid($('tabs'), $('t-' + L().id));
-    const next = LESSONS[at + 1]; $('next').hidden = !next; if (next) $('next').textContent = `Next: ${next.tab}`;
+    const next = LESSONS[at + 1]; $('next').hidden = !next; if (next) $('next').textContent = `Next topic: ${next.tab}`; const n = L().goals.length; $('cnt').textContent = n ? `${L().goals.filter((g, i) => mem.done[L().id]?.[i]).length}/${n}` : '';
   }
   const go = () => { seed = 1 + Math.floor(Math.random() * 1e6); if (!run().error) play(true, 0); reveal(); };
   function open(i, ph) {
-    at = i; phase = ph; cheer = false; const l = L(); mem.last = l.id; save(); playing = false; clearTimeout(typing);
+    shut(); at = i; phase = ph; cheer = false; const l = L(); mem.last = l.id; save(); playing = false; clearTimeout(typing);
     bars();
     $('learn').hidden = ph !== 'learn'; $('work').hidden = ph !== 'work'; $('pA').setAttribute('aria-selected', ph === 'learn'); $('pB').setAttribute('aria-selected', ph === 'work');
     if (ph === 'learn') {
       $('title').textContent = l.title; $('what').textContent = l.what; $('im').innerHTML = `<b>Imagine</b> ${esc(l.imagine)}`; $('on').innerHTML = `<b>On the stage:</b> ${esc(l.stage)}`;
       $('job').hidden = $('proj').hidden = !l.real; $('proj').open = false; if (l.real) { $('job').innerHTML = `<b>At work:</b> ${esc(l.job)}`; $('real').innerHTML = l.real.split('\n').map(paint).join('\n'); }
-      $('lines').innerHTML = l.code.split('\n').map((x, j) => `<span>${paint(x) || ' '}${l.notes[j] ? `<small style="padding-left:${/^ */.exec(x)[0].length}ch">${esc(l.notes[j])}</small>` : ''}</span>`).join('');
-      run({ still: true }); $('big').hidden = false; $('big').textContent = 'Watch it run'; frame();
-    } else { code.value = mem.code[l.id] ?? l.code; errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(l.code); show = STAGE.plan(ok, quick); stage.load(show); timeline(ok); P = show.end; frame(); }
+      $('lines').innerHTML = l.code.split('\n').map((x, j) => `<span style="--in:${/^ */.exec(x)[0].length + 2}ch">${paint(x) || ' '}${l.notes[j] ? `<small>${esc(l.notes[j])}</small>` : ''}</span>`).join('');
+      $('dbox').hidden = !l.draw; $('dbox').open = false; $('dlines').innerHTML = (l.draw || '').split('\n').map(paint).join('\n');
+      run({ still: true }); $('big').hidden = false; $('big').textContent = 'Watch it run'; if (asks.length) P = Math.max(0, asks[0].p - .001); frame(); // the picture must not give away the answers
+    } else { fill(mem.code[l.id] ?? l.code, mem.draw[l.id] ?? l.draw ?? ''); hinted.clear(); sel = Math.max(0, l.goals.findIndex((g, i) => !mem.done[l.id]?.[i])); errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(whole(l)); show = STAGE.plan(ok, quick, l.code.split('\n').length); stage.load(show); timeline(ok); P = show.end; frame(); }
       if (stack.matches) slide(under($('phase')) - 8, false); }
   }
   const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); follow = false; cancelAnimationFrame(chase); chase = 0; scrollTo(0, 0); if (location.hash !== h) location.hash = h; else open(i, ph); };
@@ -152,7 +202,7 @@
   addEventListener('hashchange', () => { const h = fromHash(); if (h) open(...h); });
 
   $('cats').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.cat === cat(L())) return; const l = LESSONS.filter(x => cat(x) === b.dataset.cat); jump(LESSONS.indexOf(l.find(x => !full(x)) || l[0])); $('cats').querySelector('[aria-current=true]').focus({ preventScroll: true }); };
-  $('next').onclick = () => { jump(at + 1); $('pA').focus({ preventScroll: true }); };
+  const onward = () => { jump(at + 1); $('pA').focus({ preventScroll: true }); }; $('next').onclick = onward; $('fwd').onclick = next; $('back').onclick = back;
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) jump(+b.dataset.i); };
   $('pA').onclick = () => jump(at); $('pB').onclick = $('ready').onclick = () => jump(at, 'work');
   $('big').onclick = () => { play(true, 0); $('play').focus({ preventScroll: true }); reveal(); }; $('run').onclick = go;
@@ -161,14 +211,21 @@
   $('slow').onclick = () => $('slow').setAttribute('aria-pressed', $('slow').getAttribute('aria-pressed') !== 'true');
   const sound = on => { SOUND.on = on; if (!on) SOUND.hush(); $('snd').setAttribute('aria-pressed', on); $('snd').title = on ? 'Sound is on' : 'Sound is off'; };
   $('snd').onclick = () => { mem.mute = SOUND.on; save(); sound(!mem.mute); SOUND.wake(); }; sound(!mem.mute);
-  $('reset').onclick = () => { given = null; code.value = L().code; changed(); go(); };
-  $('goals').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.hint) { const h = $('goals').querySelector(`.hint[data-i="${b.dataset.hint}"]`); h.hidden = !h.hidden; } else { code.value = given = L().goals[b.dataset.ans].answer; changed(); go(); if (!stack.matches) $('ed').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); } };
+  $('reset').onclick = () => { given = null; fill(L().code, L().draw || ''); changed(); go(); };
+  $('gbox').onclick = e => {
+    const b = e.target.closest('button'), l = L(), n = l.goals.length; if (!b) return;
+    if (b.dataset.go) { sel = +b.dataset.go; card(); $('dots').children[sel].focus({ preventScroll: true }); }
+    else if ('more' in b.dataset) { do sel = (sel + 1) % n; while (mem.done[l.id][sel]); card(); $('gtext').focus({ preventScroll: true }); }
+    else if ('onward' in b.dataset) onward();
+    else if ('hint' in b.dataset) { if (!hinted.delete(sel)) hinted.add(sel); card(); $('gact').firstElementChild.focus({ preventScroll: true }); }
+    else { fill(l.goals[sel].answer, l.draw || ''); given = whole(l, l.goals[sel].answer); changed(); go(); }
+  };
   const theme = m => { document.documentElement.dataset.mode = m; document.documentElement.style.setProperty('color-scheme', m, 'important'); $('mode').title = `Switch to ${m === 'dark' ? 'light' : 'dark'} theme`; $('mode').setAttribute('aria-label', $('mode').title); stage.theme(); };
   $('mode').onclick = () => { mem.mode = document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark'; save(); theme(mem.mode); };
   theme(document.documentElement.dataset.mode);
 
   // A new version of the page puts you back where you were, with your code.
   const OLD = ['loops', 'references', 'methods', 'linq', 'await', 'free'];
-  const start = d => { if (d) d = { ...d, at: LESSONS.findIndex(l => l.id === (d.id || OLD[d.at])) }; const h = fromHash(); if (d && LESSONS[d.at]) { if (d.phase === 'work' && d.v === VERSION) mem.code[LESSONS[d.at].id] = d.code; open(d.at, d.phase); } else if (h) open(...h); else open(Math.max(0, LESSONS.findIndex(l => l.id === mem.last)), 'learn'); };
-  const hot = window.claude?.hot; hot?.snapshot?.(() => ({ id: L().id, phase, v: VERSION, code: code.value })); if (hot?.ready) hot.ready(start); else start(hot?.data);
+  const start = d => { if (d) d = { ...d, at: LESSONS.findIndex(l => l.id === (d.id || OLD[d.at])) }; const h = fromHash(); if (d && LESSONS[d.at]) { if (d.phase === 'work' && d.v === VERSION) { mem.code[LESSONS[d.at].id] = d.code; mem.draw[LESSONS[d.at].id] = d.draw ?? LESSONS[d.at].draw ?? ''; } open(d.at, d.phase); } else if (h) open(...h); else open(Math.max(0, LESSONS.findIndex(l => l.id === mem.last)), 'learn'); };
+  const hot = window.claude?.hot; hot?.snapshot?.(() => ({ id: L().id, phase, v: VERSION, code: parts()[0], draw: parts()[1] })); if (hot?.ready) hot.ready(start); else start(hot?.data);
 }

@@ -13,6 +13,8 @@ The topics are grouped the way you meet them in .NET work:
 
 Each work topic also shows the same idea in ASP.NET code.
 
+While the code runs, it stops before the important lines and asks what will happen. **Back** and **Next** go one line at a time. Every topic has a few challenges to solve by changing the code.
+
 ## Run it on your computer
 
 You need [Node.js](https://nodejs.org).
@@ -32,6 +34,7 @@ There is nothing to install or build. The site is plain HTML and JavaScript.
 | `index.html` | The page and its styles |
 | `lessons.js` | The categories and the basic topics, with explanations, goals and answers |
 | `work.js` | The topics from everyday work: CRUD, dependency injection, patterns, architecture |
+| `asks.js` | The questions that stop the run, and the line where each one belongs |
 | `lang.js` | A small C# interpreter that runs the code in the browser |
 | `stage.js` | Draws the shapes, pictures, bubbles and messages, and works out the timing |
 | `sound.js` | Makes the sound effects |
@@ -43,9 +46,13 @@ There is nothing to install or build. The site is plain HTML and JavaScript.
 
 The interpreter writes down more than the shapes that the code moves. When an object that owns a shape calls another object that owns one, the stage shows the call and the answer travelling between them. When a LINQ rule looks at such an object, it shows a tick or a cross. The lesson code does not have to do anything for that.
 
+## The drawing code
+
+A lesson is one C# program in two parts. The first part is what you learn. The second part is the class `Draw`, which only makes the pictures. The page keeps it out of sight behind "Show drawing code". In `lessons.js` and `work.js` a line with `=====` separates the two, and `whole()` puts them together before the program runs.
+
 ## Test it
 
-You need the .NET 9 SDK with ASP.NET. The test compiles every lesson, every answer and a set of tricky snippets with real C#, then compares the results with the interpreter. The ASP.NET examples are compiled too, with a small stand-in for EF Core.
+You need the .NET 9 SDK with ASP.NET. The test compiles every lesson, every answer and a set of tricky snippets with real C#, then compares the results with the interpreter. The ASP.NET examples are compiled too, with a small stand-in for EF Core. It also checks that every question stops at a line that really runs.
 
 ```
 node tests/compare.mjs

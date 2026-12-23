@@ -50,11 +50,11 @@ const STAGE = (() => {
   }
 
   // hold(line, seen) says how long to rest on a line.
-  function plan(r, hold) {
-    const segs = [], L = r.lines, seen = {}, heard = {}; let P = 0;
+  function plan(r, hold, max = Infinity) {
+    const segs = [], L = r.lines.filter(l => l.line <= max), seen = {}, heard = {}; let P = 0;
     for (let i = 0; i < L.length; i++) {
       const e = L[i].ev; if (e) e.nth = heard[e.text] = (heard[e.text] || 0) + 1; const h = hold(L[i].line, seen[L[i].line] = (seen[L[i].line] || 0) + (e ? 0 : 1), L.length, e), t1 = i + 1 < L.length ? L[i + 1].t : r.total;
-      segs.push({ line: L[i].line, n0: L[i].n, n1: i + 1 < L.length ? L[i + 1].n : Infinity, t0: L[i].t, t1, p: P, h }); if (e) { e.p = P; e.q = P + h; } P += h + (t1 - L[i].t);
+      segs.push({ line: L[i].line, n0: L[i].n, n1: i + 1 < L.length ? L[i + 1].n : Infinity, t0: L[i].t, t1, p: P, h, ev: !!e }); if (e) { e.p = P; e.q = P + h; } P += h + (t1 - L[i].t);
     }
     if (!segs.length) segs.push({ line: 0, n0: 0, n1: Infinity, t0: 0, t1: r.total, p: 0, h: 0 }), P = r.total;
     const segN = n => { let a = 0, b = segs.length - 1; while (a < b) { const m = (a + b + 1) >> 1; segs[m].n0 <= n ? a = m : b = m - 1; } return segs[a]; };
@@ -69,7 +69,7 @@ const STAGE = (() => {
     for (const b of r.binds) if (b.shape !== null) r.shapes[b.shape].busy.push([b.p, b.p + .1, .4]); for (const m of r.motions) if (m.shape !== null) { r.shapes[m.shape].busy.push([m.p, m.q, 1]); if (m.to !== undefined) r.shapes[m.to].busy.push([m.q, m.q + .15, .7]); }
     const calls = [], checks = []; for (const l of L) if (l.ev) { const e = l.ev; if (e.k === 'check') { checks.push(e); r.shapes[e.shape].busy.push([e.p, e.q, .7]); } else { calls.push(e); if (e.from !== null) r.shapes[e.from].busy.push([e.p, e.q - .1, .7]); if (e.to !== null) r.shapes[e.to].busy.push([e.q - .1, e.q + .2, .9]); } }
     for (const s of r.shapes) s.busy.sort((a, b) => a[0] - b[0]);
-    return { r, segs, sends: r.motions.filter(m => m.to !== undefined), says: r.motions.filter(m => m.name === 'Say' && m.text), calls, checks, end: P + .45, seg(P) { let a = 0, b = segs.length - 1; while (a < b) { const m = (a + b + 1) >> 1; segs[m].p <= P ? a = m : b = m - 1; } return segs[a]; }, time(P) { const s = this.seg(P); return Math.min(s.t1, s.t0 + Math.max(0, P - s.p - s.h)); } };
+    return { r, segs, edges: segs.filter(s => !s.ev).map(s => s.p), sends: r.motions.filter(m => m.to !== undefined), says: r.motions.filter(m => m.name === 'Say' && m.text), calls, checks, end: P + .45, seg(P) { let a = 0, b = segs.length - 1; while (a < b) { const m = (a + b + 1) >> 1; segs[m].p <= P ? a = m : b = m - 1; } return segs[a]; }, time(P) { const s = this.seg(P); return Math.min(s.t1, s.t0 + Math.max(0, P - s.p - s.h)); } };
   }
 
   const smooth = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };

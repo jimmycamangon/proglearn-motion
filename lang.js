@@ -289,7 +289,7 @@ const CS = (() => {
           const a = at('(') ? args() : null; let init = null, list = null;
           if (ty && ty.endsWith('[]')) { need('{'); return { k: 'list', arr: true, list: items('}'), line }; }
           if (eat('{')) {
-            if (ty && ty.startsWith('List')) list = items('}'); else if (ty && ty.startsWith('Dictionary')) { list = []; while (!at('}')) { let key; if (eat('[')) { key = expr(); need(']'); need('='); list.push([key, expr()]); } else { need('{'); key = expr(); need(','); list.push([key, expr()]); need('}'); } if (!eat(',')) break; } need('}'); }
+            if (ty && ty.startsWith('List')) list = items('}'); else if (ty ? ty.startsWith('Dictionary') : at('[')) { list = []; while (!at('}')) { let key; if (eat('[')) { key = expr(); need(']'); need('='); list.push([key, expr()]); } else { need('{'); key = expr(); need(','); list.push([key, expr()]); need('}'); } if (!eat(',')) break; } need('}'); }
             else { init = []; while (!at('}')) { const l = cur().line, n = name('a property name'); need('=', 'after ' + n); init.push({ name: n, e: expr(), line: l }); if (!eat(',') && !at('}')) throw new Err(`A comma is missing after ${n}.`, T[p - 1].line, 'CS1003'); } p++; }
           } else if (!a) throw new Err(`new ${ty} needs () or { } after it.`, line, 'CS1526');
           return { k: 'new', type: ty, args: a || [], init, list, line };
@@ -428,7 +428,8 @@ interface IDisposable { void Dispose(); }`;
       add(k, v, type) { const c = { v: undefined, type, name: k, id: ++cells }; this.v.set(k, c); set(c, v); return c; }
       close() { for (const c of this.v.values()) if (c.on) out.binds.push({ cell: c.id, name: c.name, shape: null, n: ++n, t: clock }); }
     }
-    function set(c, v) { c.v = v; if (c.raw) return; const s = v instanceof Shape ? v.id : null; if (s !== null || c.on) { c.on = s !== null; out.binds.push({ cell: c.id, name: c.name, shape: s, n: ++n, t: clock }); } }
+    let quiet = 0; // names inside the class Draw are not shown on the stage
+    function set(c, v) { c.v = v; if (c.raw || quiet) return; const s = v instanceof Shape ? v.id : null; if (s !== null || c.on) { c.on = s !== null; out.binds.push({ cell: c.id, name: c.name, shape: s, n: ++n, t: clock }); } }
 
     function fit(v, type, line, what) {
       if (!type || type === 'var' || type === 'object' || generic.has(type.replace(/(\?|\[\])$/, ''))) return v; if (type.endsWith('?')) { if (v === null) return v; type = type.slice(0, -1); }
@@ -566,17 +567,17 @@ interface IDisposable { void Dispose(); }`;
     }
     const allowed = (m, t, s) => { if (m.access === 'public' || m.access === 'internal') return true; const me = self(s); return !!me && (m.access === 'private' ? me.t === t : isA(me.t, t)); };
     const guard = (hit, s, line) => { if (!allowed(hit.m, hit.t, s)) throw new Err(`${hit.m.name} is ${hit.m.access} in ${hit.t.name}, so only that class can use it. Write public in front of it to open it up.`, line, 'CS0122'); };
-    const missing = (t, name, what, line) => { const all = []; for (let x = t; x; x = x.base) all.push(...x.members.filter(m => m.access === 'public' && m.k !== 'ctor').map(m => m.name)); throw new Err(`${t.name} has no ${what} called ${name}.${near(name, all)}`, line, 'CS1061'); };
+    const missing = (t, name, what, line, code = 'CS1061') => { const all = []; for (let x = t; x; x = x.base) all.push(...x.members.filter(m => m.access === 'public' && m.k !== 'ctor').map(m => m.name)); throw new Err(`${t.name} has no ${what} called ${name}.${near(name, all)}`, line, code); };
     function statics(t) { if (!t.st) { t.st = new Map(); const mine = t.members.filter(m => m.static && (m.k === 'field' || m.auto)); for (const m of mine) t.st.set(m.name, zero(m.type)); for (const m of mine) if (m.init) t.st.set(m.name, fit(sync(evAs(m.init, new This(null, t, true), m.type)), m.type, m.line, m.name)); } return t.st; }
     // o is null for Type.Name; t is where the search starts.
     function getM(o, t, name, line, s, from) {
-      const hit = look(from || (o ? o.type : t), name); if (!hit) return missing(o ? o.type : t, name, 'property', line); guard(hit, s, line); const m = hit.m;
+      const hit = look(from || (o ? o.type : t), name); if (!hit) return missing(o ? o.type : t, name, 'property', line, o ? 'CS1061' : 'CS0117'); guard(hit, s, line); const m = hit.m;
       if (m.k === 'method') throw new Err(`${name} is a method. Call it with (), like ${name}().`, line, 'CS0428'); if (m.static) return statics(hit.t).get(name) ?? (m.get ? sync(callFn({ d: { ...m, k: 'method', params: [], body: m.get }, scope: new This(null, hit.t) }, [], line)) : null);
       if (!o) throw new Err(`${name} belongs to one ${hit.t.name}, not to the class itself. Make one with new first.`, line, 'CS0120');
       if (m.get) return sync(callFn({ d: { ...m, k: 'method', params: [], body: m.get }, scope: new This(o, hit.t) }, [], line)); if (m.k === 'prop' && !m.auto && !o.f.has(name)) throw new Err(`${name} has no get, so it cannot be read.`, line, 'CS0154'); return o.f.get(name) ?? null;
     }
     function setM(o, t, name, v, line, s, init) {
-      const hit = look(o ? o.type : t, name); if (!hit) { if (init) { try { missing(o.type, name, 'property', line); } catch (e) { e.code = 'CS0117'; throw e; } } return missing(o ? o.type : t, name, 'property', line); } guard(hit, s, line); const m = hit.m, me = self(s), birth = !!me && me.ctor && me.t === hit.t && (m.static || me.o === o);
+      const hit = look(o ? o.type : t, name); if (!hit) { if (init) { try { missing(o.type, name, 'property', line); } catch (e) { e.code = 'CS0117'; throw e; } } return missing(o ? o.type : t, name, 'property', line, o ? 'CS1061' : 'CS0117'); } guard(hit, s, line); const m = hit.m, me = self(s), birth = !!me && me.ctor && me.t === hit.t && (m.static || me.o === o);
       if (m.k === 'method') throw new Err(`${name} is a method, so it cannot be set.`, line, 'CS1656'); if (m.const) throw new Err(`${name} is a const, so it can never change.`, line, 'CS0131');
       if (m.readonly && !birth) throw new Err(`${name} is readonly. It can only be set in the constructor.`, line, 'CS0191');
       if (m.k === 'prop') { if (!m.setter && !(birth && m.auto)) throw new Err(`${name} has no set, so it can only be read. Write { get; set; } to allow changes.`, line, 'CS0200'); if (m.setter === 'init' && !init && !birth) throw new Err(`${name} can only be set while the object is being made. To change a record, make a copy: x with { ${name} = ... }.`, line, 'CS8852'); if (m.setAccess && !allowed({ access: m.setAccess }, hit.t, s)) throw new Err(`Only ${hit.t.name} itself may change ${name}, because its set is ${m.setAccess}.`, line, 'CS0272'); }
@@ -604,6 +605,7 @@ interface IDisposable { void Dispose(); }`;
     const brief = (v, arg) => { const t = arg && v instanceof Obj && v.type.kind === 'record' ? `${v.type.name}(${[...v.f.values()].map(x => brief(x, true)).join(', ')})` : v instanceof Shape ? latest(v, 'Text') : v instanceof Fn || v instanceof Provider ? '' : v === null ? 'null' : typeof v === 'string' ? (arg ? `"${v}"` : v) : v instanceof List ? `${v.a.length} item${v.a.length === 1 ? '' : 's'}` : v instanceof Obj && v.type.kind !== 'record' && face(v) ? latest(face(v), 'Text') || v.type.name : text(v); return t.split('\n')[0]; };
     // Runs a method, and writes down the call and the answer so the stage can show them.
     function* invoke(o, t, name, args, line, s, from) {
+      if (!o && t.name === 'Draw' && !quiet) { quiet++; try { return yield* invoke0(o, t, name, args, line, s, from); } finally { quiet--; } }
       const me = self(s)?.o || null, to = o && o !== me && !o.type.native ? face(o) : null, src = me ? face(me) : null; if (o && o !== me && !to && src) via.set(o, src);
       if (!to || to === src || look(o.type, name, args.length)?.m.k !== 'method') return yield* invoke0(o, t, name, args, line, s, from);
       const a = src ? src.id : null, cut = t => (t.length > 44 ? t.slice(0, 42) + '…' : t); trace(line, { k: 'call', from: a, to: to.id, text: cut(`${name}(${args.map(x => brief(x.v, true)).filter(Boolean).join(', ')})`) });
@@ -614,7 +616,7 @@ interface IDisposable { void Dispose(); }`;
     // Finds the method for o.Name(...) or Type.Name(...), and runs it.
     function* invoke0(o, t, name, args, line, s, from) {
       const hit = look(from || (o ? o.type : t), name, args.length);
-      if (!hit) { if (o && name === 'ToString') return objText(o); if (o && name === 'Equals') return same(o, args[0].v); if (o && name === 'GetType') return { Name: o.type.name, enum: { name: 'Type' }, name: o.type.name }; return missing(o ? o.type : t, name, 'method', line); } guard(hit, s, line);
+      if (!hit) { if (o && name === 'ToString') return objText(o); if (o && name === 'Equals') return same(o, args[0].v); if (o && name === 'GetType') return { Name: o.type.name, enum: { name: 'Type' }, name: o.type.name }; return missing(o ? o.type : t, name, 'method', line, o ? 'CS1061' : 'CS0117'); } guard(hit, s, line);
       if (hit.m.k !== 'method') { const v = getM(o, t, name, line, s, from); if (v instanceof Fn) return yield* callFn(v, v.d.k === 'lambda' ? args.map(x => x.v) : args, line); throw new Err(`${name} is not a method, so leave out the ().`, line, 'CS1955'); }
       if (!hit.m.static && !o) throw new Err(`${name} belongs to one ${hit.t.name}, not to the class itself. Make one with new first.`, line, 'CS0120'); if (!hit.m.body) throw new Err(`${name} has no steps to run.`, line, 'CS0205');
       return yield* callFn({ d: hit.m, scope: new This(hit.m.static ? null : o, hit.t) }, args, line);

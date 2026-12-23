@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 const run = promisify(execFile), here = new URL('..', import.meta.url);
 const box = vm.createContext({ console, module: undefined });
-for (const f of ['lang.js', 'lessons.js', 'work.js']) vm.runInContext(readFileSync(new URL(f, here), 'utf8') + (f === 'lang.js' ? ';globalThis.CS=CS' : f === 'work.js' ? '' : ';globalThis.LESSONS=LESSONS;globalThis.U=U'), box);
-const { CS, LESSONS, U } = box;
+for (const f of ['lang.js', 'lessons.js', 'work.js', 'asks.js']) vm.runInContext(readFileSync(new URL(f, here), 'utf8') + (f === 'lang.js' ? ';globalThis.CS=CS' : f === 'work.js' ? '' : f === 'asks.js' ? ';globalThis.ASKS=ASKS' : ';globalThis.LESSONS=LESSONS;globalThis.U=U;globalThis.whole=whole'), box);
+const { CS, LESSONS, U, whole, ASKS } = box;
 
 const SNIPPETS = {
   'whole number division': 'Console.WriteLine(7 / 2); Console.WriteLine(7 / 2.0); Console.WriteLine(-7 / 2); Console.WriteLine(-7 % 3); Console.WriteLine(1 / 3.0); Console.WriteLine(0.1 + 0.2);',
@@ -95,7 +95,7 @@ public class Area : Shape { public Area() { Width = 300; Height = 200; Color = "
 public static class Task2 { public static Task Delay(int ms) => System.Threading.Tasks.Task.Delay(ms / 5); }
 public static class Main0 { public static async Task Main() { CultureInfo.CurrentCulture = CultureInfo.InvariantCulture; foreach (var (n, f) in P.All) { Shape.All.Clear(); Shape.Log.Clear(); Console.WriteLine("@@" + n); await f(); Console.WriteLine("@log " + string.Join(",", Shape.Log)); foreach (var s in Shape.All) Console.WriteLine("@end " + s.End()); } } }`;
 
-const cases = [...LESSONS.flatMap(l => [[`${l.id}: lesson`, l.code], ...l.goals.map((g, i) => [`${l.id}: answer ${i + 1}`, g.answer])]), ...Object.entries(SNIPPETS)];
+const cases = [...LESSONS.flatMap(l => [[`${l.id}: lesson`, whole(l)], ...l.goals.map((g, i) => [`${l.id}: answer ${i + 1}`, whole(l, g.answer)])]), ...Object.entries(SNIPPETS)];
 // run 1/3 takes every third case, so three of them can go side by side.
 if (process.argv[3]) { const [a, n] = process.argv[3].split('/').map(Number); cases.splice(0, cases.length, ...cases.filter((_, i) => i % n === a - 1)); }
 const engine = code => { const r = CS.run(code), u = U(r); return { r, text: r.error ? `ERROR line ${r.error.line}: ${r.error.code} ${r.error.text}` : [...r.prints.map(p => p.text), '@log ' + r.motions.filter(m => m.shape !== null).map(m => m.shape + '.' + m.name + (m.text ? ':' + m.text.replace(/,/g, ';').replace(/\n/g, '/') : '')).join(','), ...r.shapes.map(s => `@end ${s.id} ${s.kind} ${['X', 'Y', 'Size'].map(k => u.end(s, k).toFixed(1)).join(' ')} ${['Width', 'Height'].map(k => (u.end(s, k) || u.end(s, 'Size')).toFixed(1)).join('x')} ${u.end(s, 'Color')} ${u.end(s, 'Rotation').toFixed(1)} ${u.end(s, 'Opacity').toFixed(1)} ${u.end(s, 'Icon')} ${u.end(s, 'Text')}`.trimEnd())].join('\n') }; };
@@ -153,6 +153,8 @@ if (want('real')) {
 }
 
 // Each goal must be unsolved by the lesson code and solved by its own answer.
-if (want('goals')) for (const l of LESSONS) { if (l.notes.length !== l.code.split('\n').length) say(false, `${l.id}: notes`, `${l.notes.length} notes for ${l.code.split('\n').length} lines`); const s = CS.run(l.code); l.goals.forEach((g, i) => { const a = CS.run(g.answer); say(!g.ok(s, U(s)) && g.ok(a, U(a)), `${l.id}: goal ${i + 1} is fair`, `start already passes: ${g.ok(s, U(s))}; answer passes: ${g.ok(a, U(a))}`); }); }
+if (want('goals')) for (const l of LESSONS) { if (l.notes.length !== l.code.split('\n').length) say(false, `${l.id}: notes`, `${l.notes.length} notes for ${l.code.split('\n').length} lines`); const s = CS.run(whole(l)); l.goals.forEach((g, i) => { const a = CS.run(whole(l, g.answer)); say(!g.ok(s, U(s)) && g.ok(a, U(a)), `${l.id}: goal ${i + 1} is fair`, `start already passes: ${g.ok(s, U(s))}; answer passes: ${g.ok(a, U(a))}`); }); }
 if (want('goals')) for (const [n, c, expect] of [['endless loop', 'while (true) { }', /never ends/], ['endless calls', 'void F() { F(); } F();', /without an end/], ['endless motion is cut', 'var b = new Ball(); while (true) { await b.Jump(); }', null], ['list changed in loop', 'var l = new List<int> { 1, 2 }; foreach (var x in l) { l.Add(3); }', /changed/], ['typo help', 'var ball = new Ball(); bal.X = 5;', /Did you mean ball/], ['null', 'Ball b = null; b.X = 5;', /null/], ['main code after a class', 'class A { } var a = 1;', /comes first/], ['main code inside a class', 'var ball = new Ball(); class A { void Go() { ball.X = 1; } }', /pass it in/], ['nobody registered it', 'var s = new ServiceCollection(); s.AddScoped<A>(); s.BuildServiceProvider().GetRequiredService<A>(); interface I { } class A(I i) { }', /asks for I, but nobody registered it/], ['uncaught exception', 'throw new InvalidOperationException("no stock");', /no stock/], ['class typo', 'var a = new Prodct(); class Product { }', /Did you mean Product/]]) { const r = CS.run(c); say(expect ? expect.test(r.error?.text || '') : r.ok && r.cut, n, JSON.stringify(r.error)); }
+// Every question has to stop at one clear line that really runs, and offers three different answers.
+if (want('goals')) for (const l of LESSONS.filter(l => l.draw)) { const src = l.code.split('\n'), r = CS.run(whole(l)); say(ASKS[l.id]?.length > 1, `${l.id}: has questions`); (ASKS[l.id] || []).forEach((q, i) => { const m = src.flatMap((x, j) => (x.includes(q.at) ? [j + 1] : [])), line = m[(q.pick || 1) - 1], runs = r.lines.filter(x => !x.ev && x.line === line).length; say((m.length === 1 || q.pick) && runs >= (q.on || 1) && new Set(q.a).size === 3 && q.why, `${l.id}: question ${i + 1} stops at a line`, `lines ${m}, runs ${runs} times`); }); }
 console.log(bad ? `\n${bad} differences` : '\nEverything matches.'); process.exit(bad ? 1 : 0);

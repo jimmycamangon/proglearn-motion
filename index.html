@@ -82,7 +82,7 @@ pre i{font-style:normal;color:var(--kw);font-weight:600}pre em{font-style:normal
 @media(pointer:coarse){.ed pre,.ed textarea{font-size:16px}}
 #knob{min-height:52px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:-8px}
 #knob input{flex:1;min-width:140px;height:44px;accent-color:var(--ink)}#knob output{font:600 16px var(--mono);min-width:3.5em}
-#knob button{width:44px;padding:0;border-radius:50%;border-color:var(--line)}#knob button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 3px var(--bg),0 0 0 4px var(--ink)}
+#knob button{width:44px;padding:0;border-radius:50%;border-color:var(--line)}#knob .pic{border-radius:10px;display:grid;place-items:center}#knob .pic svg{width:26px;height:26px}#knob:has(.pic){gap:6px;max-height:158px;overflow-y:auto;padding:5px}#knob button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 3px var(--bg),0 0 0 4px var(--ink)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .msg{border-radius:12px;padding:10px 16px;background:var(--deep)}
 #err{color:var(--bad);font-weight:500}#err small{font:13px var(--mono);opacity:.85}
@@ -143,10 +143,13 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;f
       <details><summary>What can I write?</summary>
         <dl>
           <dt>new Ball { X = 100, Y = 200 }</dt><dd>Also Box and Star. The stage is 900 wide and 500 high. Y grows downwards.</dd>
-          <dt>Size, Color, Rotation, Opacity, Text</dt><dd>More things you can set, any time.</dd>
+          <dt>Size, Width, Height, Color, Rotation, Opacity, Text</dt><dd>More things you can set, any time.</dd>
+          <dt>Icon = "database"</dt><dd>Turns a shape into a picture: person, mail, truck and many more. Click the word in the code to see them all.</dd>
+          <dt>new Area { Width = 300, Height = 200, Text = "Core" }</dt><dd>A dashed frame behind the shapes, to group them.</dd>
+          <dt>await box.Say("Hello")</dt><dd>A bubble with text.</dd>
           <dt>await ball.MoveTo(x, y, seconds)</dt><dd>Slide to a place. Seconds can be left out.</dd>
           <dt>GrowTo(size), Spin(), Jump(), FadeTo(0.2)</dt><dd>The other moves. All of them can be awaited.</dd>
-          <dt>await box.SendTo(ball)</dt><dd>Send a small light from one shape to another, like a message or a call.</dd>
+          <dt>await box.SendTo(ball, "Hi")</dt><dd>Send a small light with a text from one shape to another. When an object with a shape calls another one, the stage shows that by itself.</dd>
           <dt>ball.Copy(), ball.Remove()</dt><dd>Make a second one, or take one off the stage.</dd>
           <dt>Console.WriteLine($"{ball.X}")</dt><dd>Print something under the timeline.</dd>
           <dt>Task.Delay(500), Task.WhenAll(a, b)</dt><dd>Wait half a second, or wait for several moves.</dd>

@@ -1,6 +1,8 @@
 {
   const $ = id => document.getElementById(id), KEY = 'motion.v1', calm = matchMedia('(prefers-reduced-motion: reduce)');
   let mem = {}; try { mem = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {} mem.code ??= {}; mem.done ??= {};
+  // The lessons got new scenes. Code saved for the old ones does not fit them, so it is put aside in mem.old.
+  const VERSION = 2; if ((mem.v || 1) < VERSION) { const { free, ...old } = mem.code; if (Object.keys(old).length) mem.old = old; mem.code = free === undefined ? {} : { free }; mem.v = VERSION; }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const paint = s => s.replace(/(\/\/.*)|(\$?"(?:\\.|[^"\\])*"?)|\b(\d+(?:\.\d+)?)\b|\b(var|new|for|foreach|in|if|else|while|do|return|break|continue|async|await|int|double|string|bool|void|true|false|null|is|not|static|class|interface|record|enum|public|private|protected|internal|readonly|override|virtual|abstract|const|this|base|throw|try|catch|finally|switch|case|default|using|out|required|get|set|init|when|with|nameof|decimal)\b|[&<>]/g, (m, c, q, d, k) => (c ? `<q>${esc(m)}</q>` : q ? `<em>${esc(m)}</em>` : d ? `<s>${m}</s>` : k ? `<i>${m}</i>` : esc(m)));
@@ -12,7 +14,8 @@
   const stack = matchMedia('(max-width:600px),(max-width:900px) and (orientation:portrait)');
   let target = 0, since = 0; // where the page is sliding to, and since when
   const cover = () => (stack.matches ? $('show').offsetHeight : 0), under = e => e.getBoundingClientRect().top + scrollY - cover() - 4, listing = () => $(phase === 'learn' ? 'read' : 'ed');
-  function slide(y, smooth = true) { target = Math.round(Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight))); since = performance.now(); scrollTo({ top: target, behavior: smooth && !calm.matches ? 'smooth' : 'instant' }); }
+  const clamp = y => Math.round(Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)));
+  function slide(y, smooth = true) { target = clamp(y); since = performance.now(); scrollTo({ top: target, behavior: smooth && !calm.matches ? 'smooth' : 'instant' }); }
   // While you play with long code the page does not chase the lines, because they run too fast to read there.
   function reveal() { follow = phase === 'learn' || (stack.matches && L().code.split('\n').length <= 24); if (stack.matches) slide(under(listing())); else target = scrollY; }
   // Called on every frame while playing. A slide on its way gets time to finish; if it hangs, jump there.
@@ -21,11 +24,24 @@
     if (moving && performance.now() - since > 700) slide(target, false);
     const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < cover() || b.bottom + off > innerHeight - 16) slide(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3)));
   }
-  for (const k of ['touchmove', 'wheel']) addEventListener(k, () => { follow = false; }, { passive: true });
+  // Dragging the slider walks through the code: the page glides to the line that did this part.
+  // The place to go changes all the time, so this moves a bit every frame instead of using the browser's own smooth scroll.
+  let chase = 0, goal = 0;
+  function walk() {
+    const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!chase) goal = scrollY; follow = true;
+    if (e) { const b = e.getBoundingClientRect(), top = b.top + scrollY - goal, room = stack.matches ? 0 : 70; if (top < cover() + room || top + b.height > innerHeight - 16 - room) goal = clamp(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3))); }
+    if (chase) return; let y = scrollY, was = performance.now();
+    const step = now => {
+      if (!follow || playing) { chase = 0; return; } const k = calm.matches ? 1 : 1 - Math.exp(-Math.max(0, now - was) / 90); was = now; y += (goal - y) * k; const there = Math.abs(goal - y) < 1;
+      scrollTo({ top: there ? goal : y, behavior: 'instant' }); chase = there ? 0 : requestAnimationFrame(step);
+    }; chase = requestAnimationFrame(step);
+  }
+  for (const k of ['touchmove', 'wheel']) addEventListener(k, e => { if (e.target !== $('scrub')) follow = false; }, { passive: true });
 
   // ---------- playing ----------
-  const guided = (line, seen, all) => { const note = L().notes[line - 1] || ''; return seen > 1 ? Math.min(.45, 6 / all) : note ? 1 + note.length * .034 : .3; };
-  const quick = (line, seen, all) => Math.min(.16, 1.8 / all);
+  const extra = (e, slow) => (e.k === 'check' ? (slow ? .34 : .1) : slow ? (.75 + Math.min(.6, e.text.length * .02)) * (e.nth > 2 ? .6 : 1) : .32); // showing a call, an answer, or a rule looking at one item
+  const guided = (line, seen, all, e) => { if (e) return extra(e, true); const note = L().notes[line - 1] || ''; return seen > 1 ? Math.min(.45, 6 / all) : note ? 1 + note.length * .034 : .3; };
+  const quick = (line, seen, all, e) => e ? extra(e, false) : Math.min(.16, 1.8 / all);
   function frame() {
     if (!show) return; stage.seek(P); const s = show.seg(P), T = show.time(P), over = P >= show.end;
     $('scrub').value = Math.round(P / show.end * 1000); $('play').textContent = playing ? 'Pause' : over ? 'Replay' : 'Play';
@@ -40,7 +56,7 @@
   function play(on, from) { cancelAnimationFrame(raf); SOUND.hush(); playing = on; $('big').hidden = true; if (from !== undefined) P = from; if (on) { if (P >= show.end) P = 0; if (calm.matches && from === 0 && phase === 'work') finish(); else { SOUND.begin(show, P, speed()); prev = performance.now(); raf = requestAnimationFrame(tick); } } frame(); }
 
   function timeline(r) {
-    const rows = new Map(), label1 = s => r.binds.find(b => b.shape === s.id)?.name || s.tracks.Text[0].to || s.kind.toLowerCase(), twice = {}; r.shapes.forEach(s => { const x = label1(s); (twice[x] ??= []).push(s.id); });
+    const rows = new Map(), label1 = s => r.binds.find(b => b.shape === s.id)?.name || s.tracks.Text[0].to?.split('\n')[0] || s.kind.toLowerCase(), twice = {}; r.shapes.forEach(s => { const x = label1(s); (twice[x] ??= []).push(s.id); });
     for (const m of r.motions) { let key = 'delay', label = 'Delay', bg = 'var(--soft)'; if (m.shape !== null) { const s = r.shapes[m.shape], x = label1(s); key = m.shape; label = twice[x].length > 1 ? `${x} ${twice[x].indexOf(s.id) + 1}` : x; const c = s.tracks.Color; let i = c.length - 1; while (i > 0 && c[i].n > m.n) i--; bg = `rgb(${STAGE.rgb(c[i].to).join()})`; } if (!rows.has(key)) rows.set(key, { label, bars: [] }); rows.get(key).bars.push({ m, bg }); }
     $('sum').textContent = `${r.total.toFixed(1)} s in total${r.cut ? ' (stopped there)' : ''}`; const w = r.total || 1;
     $('tl').innerHTML = rows.size ? [...rows.values()].slice(0, 60).map(q => `<div class="tr"><span>${esc(q.label)}</span><div class="lane">${q.bars.slice(0, 200).map(({ m, bg }) => `<i style="left:${m.t0 / w * 100}%;width:${(m.t1 - m.t0) / w * 100}%;--c:${bg}" title="${m.name}, ${m.t0.toFixed(1)} to ${m.t1.toFixed(1)} s">${m.name}</i>`).join('')}<u></u></div></div>`).join('') : '<p class="note">No moves yet. Try await ball.Jump();</p>';
@@ -50,10 +66,11 @@
   function run({ still = false } = {}) {
     clearTimeout(typing); SOUND.hush(); const src = phase === 'learn' ? L().code : code.value, r = CS.run(src, { seed });
     errLine = r.error ? r.error.line : 0; $('err').hidden = !r.error; if (r.error) $('err').innerHTML = `${r.error.line ? `Line ${r.error.line}: ` : ''}${esc(r.error.text)} ${r.error.code ? `<small>${esc(r.error.code)}</small>` : ''}`;
-    if (phase === 'work') { mem.code[L().id] = src; save(); draw(); }
+    if (phase === 'work') { if (src === L().code) delete mem.code[L().id]; else mem.code[L().id] = src; save(); draw(); }
     if (r.error) { $('tips').hidden = true; playing = false; if (show) frame(); return r; }
     const unknown = new Set(); r.shapes.forEach(s => s.tracks.Color.forEach(t => !STAGE.rgb(t.to).ok && unknown.add(t.to)));
-    const tips = [...r.hints.map(h => h.text), ...[...unknown].map(c => `I don't know the colour "${c}". Try gold, rose, teal, sky or lilac.`)]; if (r.cut) tips.push('This would go on forever, so the stage stops after 30 seconds.');
+    const odd = new Set(); r.shapes.forEach(s => s.tracks.Icon.forEach(t => t.to && !Object.hasOwn(ICONS, t.to) && odd.add(t.to)));
+    const tips = [...r.hints.map(h => h.text), ...[...odd].map(c => `There is no picture called "${c}". Click the word to see all of them.`), ...[...unknown].map(c => `I don't know the colour "${c}". Try gold, rose, teal, sky or lilac.`)]; if (r.cut) tips.push('This would go on forever, so the stage stops after 30 seconds.');
     $('tips').hidden = !tips.length || phase === 'learn'; $('tips').textContent = tips.slice(0, 3).join(' ');
     const wasEnd = show && P >= show.end; show = STAGE.plan(r, phase === 'learn' ? guided : quick); stage.load(show); timeline(r); mark = -1;
     if (phase === 'work') goals(r, src);
@@ -85,14 +102,15 @@
   });
 
   // A number or a colour under the cursor gets a slider or swatches.
-  const RANGE = { X: [0, 900, 5], Y: [0, 500, 5], Size: [10, 300, 2], Rotation: [0, 360, 5], Opacity: [0, 1, .05] };
+  const RANGE = { X: [0, 900, 5], Y: [0, 500, 5], Size: [10, 300, 2], Width: [10, 900, 5], Height: [10, 500, 5], Rotation: [0, 360, 5], Opacity: [0, 1, .05] };
   let spot = null;
   function knob() {
     const c = code.selectionStart, src = code.value; let t = null;
     for (const m of src.matchAll(/\/\/.*|"[^"\n]*"|\b\d+(?:\.\d+)?\b/g)) if (m.index <= c && c <= m.index + m[0].length && !m[0].startsWith('//')) t = { from: m.index, to: m.index + m[0].length, v: m[0] };
-    const box = $('knob'); if (!t) { spot = null; box.innerHTML = '<span class="note">Click a number or a colour in the code to change it with a slider.</span>'; return; }
+    const box = $('knob'); if (!t) { spot = null; box.innerHTML = '<span class="note">Click a number, a colour or a picture name in the code to change it.</span>'; return; }
     const before = src.slice(src.lastIndexOf('\n', t.from - 1) + 1, t.from), prop = /(\w+)\s*=\s*$/.exec(before)?.[1];
-    if (t.v[0] === '"') { const now = t.v.slice(1, -1); if (!(now.toLowerCase() in COLORS) && prop !== 'Color') { spot = null; box.innerHTML = '<span class="note">This is text. You can type anything between the quotes.</span>'; return; }
+    if (t.v[0] === '"') { const now = t.v.slice(1, -1); if (prop === 'Icon' || (Object.hasOwn(ICONS, now) && prop !== 'Text' && prop !== 'Color')) { spot = { ...t, kind: 'icon' }; box.innerHTML = Object.keys(ICONS).map(n => `<button data-c="${n}" class="pic" title="${n}" aria-label="${n}" aria-pressed="${n === now}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n].map(d => `<path d="${d.replace(/^-/, '')}"/>`).join('')}</svg></button>`).join(''); return; }
+      if (!(now.toLowerCase() in COLORS) && prop !== 'Color') { spot = null; box.innerHTML = '<span class="note">This is text. You can type anything between the quotes.</span>'; return; }
       spot = { ...t, kind: 'color' }; box.innerHTML = ['gold', 'orange', 'rose', 'red', 'lilac', 'blue', 'sky', 'teal', 'green', 'white'].map(n => `<button data-c="${n}" title="${n}" aria-label="${n}" aria-pressed="${n === now}" style="background:${COLORS[n]}"></button>`).join(''); return; }
     const real = t.v.includes('.'), v = +t.v; let [lo, hi, st] = RANGE[prop] || (real ? [0, Math.max(3, v * 2.5), .1] : [0, v <= 12 ? 24 : Math.min(2000, Math.ceil(v * 2.5 / 10) * 10), v > 100 ? 5 : 1]); hi = Math.max(hi, v); spot = { ...t, kind: 'num', real };
     box.innerHTML = `<label for="dial">${esc(RANGE[prop] ? prop : 'Value')}</label><input id="dial" type="range" min="${lo}" max="${hi}" step="${st}" value="${v}"><output>${t.v}</output>`;
@@ -125,7 +143,7 @@
     } else { code.value = mem.code[l.id] ?? l.code; errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(l.code); show = STAGE.plan(ok, quick); stage.load(show); timeline(ok); P = show.end; frame(); }
       if (stack.matches) slide(under($('phase')) - 8, false); }
   }
-  const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); follow = false; scrollTo(0, 0); if (location.hash !== h) location.hash = h; else open(i, ph); };
+  const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); follow = false; cancelAnimationFrame(chase); chase = 0; scrollTo(0, 0); if (location.hash !== h) location.hash = h; else open(i, ph); };
   const fromHash = () => { const m = /^#(\w+?)(-play)?$/.exec(location.hash), i = m ? LESSONS.findIndex(l => l.id === m[1]) : -1; return i < 0 ? null : [i, m[2] ? 'work' : 'learn']; };
   addEventListener('hashchange', () => { const h = fromHash(); if (h) open(...h); });
 
@@ -135,7 +153,7 @@
   $('pA').onclick = () => jump(at); $('pB').onclick = $('ready').onclick = () => jump(at, 'work');
   $('big').onclick = () => { play(true, 0); $('play').focus({ preventScroll: true }); reveal(); }; $('run').onclick = go;
   $('play').onclick = () => { if ($('big').hidden) play(!playing); else play(true, 0); if (playing) reveal(); };
-  $('scrub').oninput = e => play(false, e.target.value / 1000 * show.end);
+  $('scrub').oninput = e => { play(false, e.target.value / 1000 * show.end); walk(); };
   $('slow').onclick = () => $('slow').setAttribute('aria-pressed', $('slow').getAttribute('aria-pressed') !== 'true');
   const sound = on => { SOUND.on = on; if (!on) SOUND.hush(); $('snd').setAttribute('aria-pressed', on); $('snd').title = on ? 'Sound is on' : 'Sound is off'; };
   $('snd').onclick = () => { mem.mute = SOUND.on; save(); sound(!mem.mute); SOUND.wake(); }; sound(!mem.mute);
@@ -147,6 +165,6 @@
 
   // A new version of the page puts you back where you were, with your code.
   const OLD = ['loops', 'references', 'methods', 'linq', 'await', 'free'];
-  const start = d => { if (d) d = { ...d, at: LESSONS.findIndex(l => l.id === (d.id || OLD[d.at])) }; const h = fromHash(); if (d && LESSONS[d.at]) { if (d.phase === 'work') mem.code[LESSONS[d.at].id] = d.code; open(d.at, d.phase); } else if (h) open(...h); else open(Math.max(0, LESSONS.findIndex(l => l.id === mem.last)), 'learn'); };
-  const hot = window.claude?.hot; hot?.snapshot?.(() => ({ id: L().id, phase, code: code.value })); if (hot?.ready) hot.ready(start); else start(hot?.data);
+  const start = d => { if (d) d = { ...d, at: LESSONS.findIndex(l => l.id === (d.id || OLD[d.at])) }; const h = fromHash(); if (d && LESSONS[d.at]) { if (d.phase === 'work' && d.v === VERSION) mem.code[LESSONS[d.at].id] = d.code; open(d.at, d.phase); } else if (h) open(...h); else open(Math.max(0, LESSONS.findIndex(l => l.id === mem.last)), 'learn'); };
+  const hot = window.claude?.hot; hot?.snapshot?.(() => ({ id: L().id, phase, v: VERSION, code: code.value })); if (hot?.ready) hot.ready(start); else start(hot?.data);
 }

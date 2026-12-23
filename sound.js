@@ -28,7 +28,7 @@ const SOUND = (() => {
     last.connect(g); n.start(t, Math.random() * .5); n.stop(t + dur + .02);
   }
 
-  const WAVE = { Ball: 'sine', Box: 'triangle', Star: 'sine' };
+  const WAVE = { Ball: 'sine', Box: 'triangle', Star: 'sine', Area: 'sine' };
   const VOICES = {
     make(c, d, t, e) { const f = pitch(e.size); tone(c, d, t, { type: WAVE[e.kind], f: f * .55, f2: f, slide: .07, dur: .2, peak: .3 * e.v, x: e.x }); if (e.kind === 'Star') tone(c, d, t + .05, { f: f * 3, dur: .25, peak: .07 * e.v, x: e.x }); },
     Remove(c, d, t, e) { air(c, d, t, { f: 300, f2: 1500, top: .15, dur: .28, peak: .5 * e.v, x: e.x }); },
@@ -38,6 +38,10 @@ const SOUND = (() => {
     FadeTo(c, d, t, e) { const up = e.to >= e.from; for (const k of [1, 1.503]) tone(c, d, t, { f: (up ? 440 : 660) * k, f2: (up ? 660 : 440) * k, dur: e.dur + .3, slide: e.dur, attack: e.dur * .3, peak: .08 * e.v, x: e.x }); },
     Jump(c, d, t, e) { const f = pitch(e.size) * .8; tone(c, d, t, { type: WAVE[e.kind], f, f2: f * 1.9, slide: Math.min(.3, e.dur * .5), dur: Math.max(.12, e.dur * .75), peak: .24 * e.v, x: e.x }); },
     SendTo(c, d, t, e) { air(c, d, t, { f: 900, f2: 2100, q: 3, dur: e.dur, peak: .5 * e.v, x: e.x, x2: e.x2 }); tone(c, d, t + e.dur * .92, { f: note(11), dur: .4, peak: .17 * e.v, x: e.x2 }); },
+    Say(c, d, t, e) { const n = Math.min(5, 2 + Math.floor(e.len / 12)); for (let i = 0; i < n; i++) tone(c, d, t + i * .075, { type: 'triangle', f: note(8 + (i * 3 + e.len) % 5), dur: .07, peak: .13 * e.v, x: e.x }); },
+    call(c, d, t, e) { air(c, d, t, { f: 700, f2: 1700, q: 3, dur: e.dur, peak: .4 * e.v, x: e.x, x2: e.x2 }); tone(c, d, t + e.dur * .8, { f: note(9), dur: .25, peak: .14 * e.v, x: e.x2 }); },
+    back(c, d, t, e) { air(c, d, t, { f: 600, f2: 1300, q: 3, dur: e.dur, peak: .36 * e.v, x: e.x, x2: e.x2 }); tone(c, d, t + e.dur * .8, { f: note(e.bad ? 1 : 7), dur: .3, peak: .15 * e.v, x: e.x2 }); },
+    check(c, d, t, e) { tone(c, d, t, { type: 'triangle', f: e.ok ? 990 : 330, dur: e.ok ? .12 : .08, peak: .15 * e.v, x: e.x }); },
     land(c, d, t, e) { const low = 1.5 - Math.min(1, e.size / 200); tone(c, d, t, { f: 230 * low, f2: 105 * low, dur: .18, peak: .42 * e.v, x: e.x }); air(c, d, t, { f: 240, f2: 420, top: .1, dur: .07, peak: .3 * e.v, x: e.x }); },
     Color(c, d, t, e) { const f = note(10 + e.key % 7); tone(c, d, t, { f, dur: .5, peak: .13 * e.v, x: e.x }); tone(c, d, t + .07, { f: f * 1.5, dur: .6, peak: .1 * e.v, x: e.x }); },
     set(c, d, t, e) { tone(c, d, t, { type: 'triangle', f: 520, f2: 380, dur: .1, peak: .24 * e.v, x: e.x }); },
@@ -52,15 +56,18 @@ const SOUND = (() => {
     const { r } = show, ev = [], keys = Object.keys(COLORS), add = (p, name, o) => ev.push({ p, name, v: 1, q: p, x: 450, ...o });
     const was = (s, k, n) => { const l = s.tracks[k]; let i = l.length - 1; while (i > 0 && l[i].n > n) i--; return l[i]; }, look = (s, n) => ({ kind: s.kind, size: was(s, 'Size', n).to, x: was(s, 'X', n).to });
     for (const s of r.shapes) {
-      add(s.p, 'make', { kind: s.kind, size: s.tracks.Size[0].to, x: s.tracks.X[0].to }); if (s.goneAt) add(s.gone, 'Remove', look(s, s.goneAt.n));
+      if (s.kind !== 'Area') add(s.p, 'make', { kind: s.kind, size: s.tracks.Size[0].to, x: s.tracks.X[0].to }); if (s.goneAt) add(s.gone, 'Remove', look(s, s.goneAt.n));
       for (const k in s.tracks) s.tracks[k].forEach((tr, i) => { if (i && !tr.ease && tr.from !== tr.to) add(tr.p, k === 'Color' ? 'Color' : 'set', { ...look(s, tr.n), key: Math.max(0, keys.indexOf(String(tr.to).toLowerCase())) }); });
     }
     // A name reaching a shape ticks softly, unless there are so many that it would rattle.
     const names = r.binds.filter(b => b.shape !== null && b.p - r.shapes[b.shape].p > .05); if (names.length <= 12) for (const b of names) add(b.p, 'name', look(r.shapes[b.shape], b.n));
     for (const m of r.prints) add(m.p, 'print', {});
+    const spot = (id, p) => { if (id === null) return 100; const l = r.shapes[id].tracks.X; let i = l.length - 1; while (i > 0 && l[i].p > p) i--; return l[i].to; };
+    for (const e of show.calls) add(e.p, e.k, { q: e.q, x: spot(e.from, e.p), x2: spot(e.to, e.p), bad: e.bad }); for (const e of show.checks) add(e.p, 'check', { x: spot(e.shape, e.p), ok: e.ok });
     for (const m of r.motions) {
       if (m.shape === null) { add(m.p, 'Delay', { q: m.q }); continue; } const s = r.shapes[m.shape], o = { ...look(s, m.n), q: m.q }, tr = k => was(s, k, m.n);
       if (m.name === 'MoveTo') { const X = tr('X'), Y = tr('Y'); Object.assign(o, { x: X.from, x2: X.to, far: Math.hypot(X.to - X.from, Y.to - Y.from) }); if (o.far < 1) continue; }
+      if (m.name === 'Say') o.len = m.text.length;
       if (m.name === 'SendTo') o.x2 = look(r.shapes[m.to], m.n).x;
       if (m.name === 'GrowTo' || m.name === 'FadeTo') { const T = tr(m.name === 'GrowTo' ? 'Size' : 'Opacity'); o.from = T.from; o.to = T.to; } if (m.name === 'Spin') { const T = tr('Rotation'); o.turns = Math.abs(T.to - T.from) / 360; }
       add(m.p, m.name, o); if (m.name === 'Jump') add(m.q, 'land', { ...o, q: m.q });

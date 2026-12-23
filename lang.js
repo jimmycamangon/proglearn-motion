@@ -351,6 +351,7 @@ interface IDisposable { void Dispose(); }`;
         case 'for': { const q = scope(s); go(n.a, q); go(n.c, q); n.step.forEach(x => go(x, q)); return go(n.body, scope(q)); }
         case 'foreach': { go(n.e, s); const q = scope(s); declare(q, n.name, n.line, 'each'); return go(n.body, q); }
         case 'assign': case 'inc': if (n.a.k === 'name' && find(s, n.a.name)?.kind === 'const') throw new Err(`${n.a.name} is a const, so it can never change.`, n.line, 'CS0131'); if (n.a.k === 'name' && find(s, n.a.name)?.kind === 'each') throw new Err(`${n.a.name} is the foreach variable, so it cannot be replaced. You can still change its properties.`, n.line, 'CS1656'); go(n.a, s); return go(n.b, s);
+        case 'tern': go(n.c, s); go(n.a, s); return go(n.b, s);
         case 'if': go(n.c, s); go(n.a, scope(s)); return go(n.b, scope(s));
         case 'while': case 'do': go(n.c, s); return go(n.body, scope(s));
         case 'name': if (use(s, n.name, n.line).kind === 'func') throw new Err(`${n.name} is a method. Call it with (), like ${n.name}().`, n.line, 'CS0428'); return;
@@ -378,9 +379,9 @@ interface IDisposable { void Dispose(); }`;
   }
 
   // ---------- the shapes ----------
-  const KINDS = ['Ball', 'Box', 'Star'], PROPS = { X: 'double', Y: 'double', Size: 'double', Color: 'string', Rotation: 'double', Opacity: 'double', Text: 'string' };
-  const START = { X: 450, Y: 250, Size: 80, Color: 'gold', Rotation: 0, Opacity: 1, Text: '', Lift: 0 };
-  const METHODS = { MoveTo: [['x', 'double'], ['y', 'double'], ['seconds', 'double', 1]], GrowTo: [['size', 'double'], ['seconds', 'double', .6]], Spin: [['degrees', 'double', 360], ['seconds', 'double', .8]], FadeTo: [['opacity', 'double'], ['seconds', 'double', .6]], Jump: [['height', 'double', 110], ['seconds', 'double', .6]], Copy: [], Remove: [], SendTo: [['target', 'Shape'], ['seconds', 'double', .5]] };
+  const KINDS = ['Ball', 'Box', 'Star', 'Area'], PROPS = { X: 'double', Y: 'double', Size: 'double', Width: 'double', Height: 'double', Color: 'string', Rotation: 'double', Opacity: 'double', Text: 'string', Icon: 'string' };
+  const START = { X: 450, Y: 250, Size: 80, Width: 0, Height: 0, Color: 'gold', Rotation: 0, Opacity: 1, Text: '', Icon: '', Lift: 0 }; // Width and Height follow Size while they are 0
+  const METHODS = { MoveTo: [['x', 'double'], ['y', 'double'], ['seconds', 'double', 1]], GrowTo: [['size', 'double'], ['seconds', 'double', .6]], Spin: [['degrees', 'double', 360], ['seconds', 'double', .8]], FadeTo: [['opacity', 'double'], ['seconds', 'double', .6]], Jump: [['height', 'double', 110], ['seconds', 'double', .6]], Copy: [], Remove: [], SendTo: [['target', 'Shape'], ['text', 'string', ''], ['seconds', 'double', .7]], Say: [['text', 'string'], ['seconds', 'double', 1.2]] };
   const EASE = { move: x => (x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2), grow: x => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2, jump: x => Math.sin(Math.PI * x), line: x => x };
   const trackAt = (tr, t) => { if (tr.t1 <= tr.t0) return tr.to; const x = Math.max(0, Math.min(1, (t - tr.t0) / (tr.t1 - tr.t0))); return tr.ease === 'jump' ? tr.to * EASE.jump(x) : x === 1 ? tr.to : tr.from + (tr.to - tr.from) * EASE[tr.ease || 'line'](x); };
 
@@ -453,22 +454,23 @@ interface IDisposable { void Dispose(); }`;
     const latest = (s, k) => trackAt(s.tracks[k].at(-1), clock);
     function setProp(s, k, v, line, init) {
       if (!(k in PROPS)) throw new Err(`A ${s.kind} has no property called ${k}.${near(k, Object.keys(PROPS))}`, line, init ? 'CS0117' : 'CS1061');
-      const val = N(fit(v, PROPS[k], line, k)), tr = { n: ++n, t0: clock, t1: clock, from: init ? val : latest(s, k), to: val, line }; if (init) s.tracks[k] = [tr]; else s.tracks[k].push(tr);
+      const val = N(fit(v, PROPS[k], line, k)), tr = { n: ++n, t0: clock, t1: clock, from: init ? val : latest(s, k) || (k === 'Width' || k === 'Height' ? latest(s, 'Size') : latest(s, k)), to: val, line }; if (init) s.tracks[k] = [tr]; else s.tracks[k].push(tr);
     }
     function make(kind, line, from) {
       if (out.shapes.length >= LIMIT.shapes) throw new Err(`That is more than ${LIMIT.shapes} shapes. The stage is full.`, line);
       const s = new Shape(out.shapes.length, kind); s.n = ++n; s.t = clock; s.line = line; out.shapes.push(s);
-      for (const k in START) s.tracks[k] = [{ n, t0: clock, t1: clock, from: from ? latest(from, k) : START[k], to: from ? latest(from, k) : START[k] }]; return s;
+      for (const k in START) s.tracks[k] = [{ n, t0: clock, t1: clock, from: from ? latest(from, k) : START[k], to: from ? latest(from, k) : START[k] }]; if (kind === 'Area' && !from) for (const [k, v] of [['Width', 300], ['Height', 200], ['Color', 'gray']]) s.tracks[k][0].from = s.tracks[k][0].to = v; return s;
     }
     function shapeCall(s, name, args, line) {
       const spec = METHODS[name]; if (!spec) throw new Err(`A ${s.kind} has no method called ${name}.${near(name, Object.keys(METHODS))}`, line, 'CS1061');
+      if (name === 'SendTo' && args.length === 2 && !args[1].name && isNum(args[1].v)) args = [args[0], { ...args[1], name: 'seconds' }]; // SendTo(target, 0.5)
       const v = bind(spec.map(([nm, type, def]) => ({ name: nm, type, def })), args, name, line).map(N);
       if (name === 'SendTo' && !v[0]) throw new Err('SendTo needs a shape to send to, and this is null.', line, 'NullReferenceException');
       if (name === 'Copy') return make(s.kind, line, s);
       if (name === 'Remove') { s.goneAt = { n: ++n, t: clock }; return undefined; }
-      const sec = Math.max(0, name === 'MoveTo' ? v[2] : v[1]), t0 = clock, t1 = clock + sec, add = (k, to, ease) => s.tracks[k].push({ n: ++n, t0, t1, from: latest(s, k), to, ease, line });
+      const sec = Math.max(0, name === 'MoveTo' || name === 'SendTo' ? v[2] : v[1]), t0 = clock, t1 = clock + sec, add = (k, to, ease) => s.tracks[k].push({ n: ++n, t0, t1, from: latest(s, k), to, ease, line });
       if (name === 'MoveTo') { add('X', v[0], 'move'); add('Y', v[1], 'move'); } else if (name === 'GrowTo') add('Size', v[0], 'grow'); else if (name === 'Spin') add('Rotation', latest(s, 'Rotation') + v[0], 'move'); else if (name === 'FadeTo') add('Opacity', v[0], 'line'); else if (name === 'Jump') add('Lift', v[0], 'jump');
-      out.motions.push({ shape: s.id, name, t0, t1, n: ++n, line, ...(name === 'SendTo' && { to: v[0].id }) }); const task = new Task(); task.native = true; later(sec, () => task.finish()); return task;
+      out.motions.push({ shape: s.id, name, t0, t1, n: ++n, line, ...(name === 'SendTo' && { to: v[0].id, text: v[1] || '' }), ...(name === 'Say' && { text: v[0] || '' }) }); const task = new Task(); task.native = true; later(sec, () => task.finish()); return task;
     }
     function bind(ps, args, name, line) {
       const v = Array(ps.length); let i = 0;
@@ -492,7 +494,7 @@ interface IDisposable { void Dispose(); }`;
       Concat: (it, o) => new Seq(function* () { yield* it(); yield* o(); })
     };
     function linq(src2, name, args, line) {
-      const it = () => items(src2, line), a = args.map(x => x.v), f = a[0] instanceof Fn ? (...v) => sync(callFn(a[0], v.slice(0, a[0].d.params.length), line)) : null, test = f ? (...v) => bool(f(...v), line) : null;
+      const it = () => items(src2, line), a = args.map(x => x.v), f = a[0] instanceof Fn ? (...v) => sync(callFn(a[0], v.slice(0, a[0].d.params.length), line)) : null, test = f ? (...v) => { const ok = bool(f(...v), line), s = face(v[0]); if (s) trace(a[0].d.line || line, { k: 'check', shape: s.id, ok }); return ok; } : null;
       const lam = () => { if (!f) throw new Err(`${name} needs a rule in the brackets, like ${name}(x => x.Size${/Where|Any|All/.test(name) ? ' > 50' : ''}).`, line, 'CS1501'); }, empty = () => { const e = new Err(`${name}() found nothing, because the list is empty${f ? ' or nothing matched' : ''}.`, line, 'InvalidOperationException'); e.net = f && !/Sum|Max|Min|Average/.test(name) ? 'Sequence contains no matching element' : 'Sequence contains no elements'; throw e; };
       switch (name) {
         case 'Where': lam(); return LINQ.Where(it, test); case 'Select': lam(); return LINQ.Select(it, f);
@@ -597,8 +599,20 @@ interface IDisposable { void Dispose(); }`;
       }
       if (c) yield* exec(c.body, q); q.close(); depth--; return o;
     }
-    // Finds the method for o.Name(...) or Type.Name(...), and runs it.
+    // The shape that stands for an object on the stage: the first one it holds itself.
+    const via = new WeakMap(), face = o => { if (o instanceof Shape) return o; if (!(o instanceof Obj)) return null; let area = null; for (const v of o.f.values()) if (v instanceof Shape && !v.goneAt) { if (v.kind !== 'Area') return v; area ??= v; } return area || via.get(o) || null; };
+    const brief = (v, arg) => { const t = arg && v instanceof Obj && v.type.kind === 'record' ? `${v.type.name}(${[...v.f.values()].map(x => brief(x, true)).join(', ')})` : v instanceof Shape ? latest(v, 'Text') : v instanceof Fn || v instanceof Provider ? '' : v === null ? 'null' : typeof v === 'string' ? (arg ? `"${v}"` : v) : v instanceof List ? `${v.a.length} item${v.a.length === 1 ? '' : 's'}` : v instanceof Obj && v.type.kind !== 'record' && face(v) ? latest(face(v), 'Text') || v.type.name : text(v); return t.split('\n')[0]; };
+    // Runs a method, and writes down the call and the answer so the stage can show them.
     function* invoke(o, t, name, args, line, s, from) {
+      const me = self(s)?.o || null, to = o && o !== me && !o.type.native ? face(o) : null, src = me ? face(me) : null; if (o && o !== me && !to && src) via.set(o, src);
+      if (!to || to === src || look(o.type, name, args.length)?.m.k !== 'method') return yield* invoke0(o, t, name, args, line, s, from);
+      const a = src ? src.id : null, cut = t => (t.length > 44 ? t.slice(0, 42) + '…' : t); trace(line, { k: 'call', from: a, to: to.id, text: cut(`${name}(${args.map(x => brief(x.v, true)).filter(Boolean).join(', ')})`) });
+      const back = (v, e) => { if (e) { const x = e.obj?.type.name || e.code || ''; if (/Exception$/.test(x)) trace(line, { k: 'back', from: to.id, to: a, text: x, bad: true }); } else if (v !== undefined) trace(line, { k: 'back', from: to.id, to: a, text: cut(brief(v)) }); };
+      let r; try { r = yield* invoke0(o, t, name, args, line, s, from); } catch (e) { back(undefined, e); throw e; }
+      if (!(r instanceof Task)) back(r); else if (r.done) back(r.value, r.err); else if (!r.native) r.cbs.push(() => back(r.value, r.err)); return r;
+    }
+    // Finds the method for o.Name(...) or Type.Name(...), and runs it.
+    function* invoke0(o, t, name, args, line, s, from) {
       const hit = look(from || (o ? o.type : t), name, args.length);
       if (!hit) { if (o && name === 'ToString') return objText(o); if (o && name === 'Equals') return same(o, args[0].v); if (o && name === 'GetType') return { Name: o.type.name, enum: { name: 'Type' }, name: o.type.name }; return missing(o ? o.type : t, name, 'method', line); } guard(hit, s, line);
       if (hit.m.k !== 'method') { const v = getM(o, t, name, line, s, from); if (v instanceof Fn) return yield* callFn(v, v.d.k === 'lambda' ? args.map(x => x.v) : args, line); throw new Err(`${name} is not a method, so leave out the ().`, line, 'CS1955'); }
@@ -653,7 +667,7 @@ interface IDisposable { void Dispose(); }`;
       if (name === 'HasValue' && (o === null || isNum(o) || typeof o === 'boolean')) return o !== null; if (name === 'Value' && (isNum(o) || typeof o === 'boolean')) return o;
       if (o === null || o === undefined) throw new Err(`This is null, so it has no ${name}.`, line, 'NullReferenceException');
       if (o instanceof Static) { if (o.name === 'Math' && name === 'PI') return D(Math.PI); if (o.name === 'Stage' && name === 'Width') return 900; if (o.name === 'Stage' && name === 'Height') return 500; if (o.name === 'Random' && name === 'Shared') return rng; if (o.name === 'string' && name === 'Empty') return ''; if (o.name === 'Task' && name === 'CompletedTask') { const t = new Task(); t.native = true; t.finish(); return t; } throw new Err(`${o.name} has nothing called ${name}.`, line, 'CS0117'); }
-      if (o instanceof Shape) { if (name in PROPS) { const v = latest(o, name); return PROPS[name] === 'double' ? D(v) : v; } throw new Err(METHODS[name] ? `${name} is a method. Call it with (), like .${name}().` : `A ${o.kind} has no property called ${name}.${near(name, Object.keys(PROPS))}`, line, METHODS[name] ? 'CS0428' : 'CS1061'); }
+      if (o instanceof Shape) { if (name in PROPS) { const v = latest(o, name) || (name === 'Width' || name === 'Height' ? latest(o, 'Size') : latest(o, name)); return PROPS[name] === 'double' ? D(v) : v; } throw new Err(METHODS[name] ? `${name} is a method. Call it with (), like .${name}().` : `A ${o.kind} has no property called ${name}.${near(name, Object.keys(PROPS))}`, line, METHODS[name] ? 'CS0428' : 'CS1061'); }
       if (o instanceof List) { if (name === (o.arr ? 'Length' : 'Count')) return o.a.length; if (name === 'Count' || name === 'Length') throw new Err(o.arr ? 'An array uses Length, not Count.' : 'A list uses Count, not Length.', line, 'CS1061'); }
       if (o instanceof Dict) { if (name === 'Count') return o.m.size; if (name === 'Keys' || name === 'Values') return new Seq(function* () { for (const q of items(o, line)) yield name === 'Keys' ? q.Key : q.Value; }); }
       if (o instanceof Pair && (name === 'Key' || name === 'Value')) return o[name]; if (o instanceof Group && name === 'Key') return o.key; if (o instanceof DiScope && name === 'ServiceProvider') return o.p; if (isEnum(o) && o.Name && name === 'Name') return o.Name;
@@ -746,6 +760,7 @@ interface IDisposable { void Dispose(); }`;
     }
     function* inner(b, up, prep) { const s = new Scope(up); if (prep) prep(s); try { const r = b.k === 'block' ? yield* block(b, s) : yield* exec(b, s); return r; } finally { if (s.using) s.using.reverse().forEach(dispose); s.close(); } }
     const mark = line => out.lines.push({ line, n: ++n, t: clock });
+    let traced = 0; const trace = (line, e) => { if (traced++ < 90) out.lines.push({ line, n: ++n, t: clock, ev: e }); };
     function* exec(x, s) {
       tick(x.line); if (!['block', 'func'].includes(x.k) && !x.quiet) mark(x.line);
       switch (x.k) {

@@ -1,6 +1,6 @@
 # C# in motion
 
-A C# refresher where your code is the animation. Each topic is explained first. Then you edit real C# and watch the balls, boxes and stars do what your code says, with sound.
+A C# refresher where your code is the animation. Each topic is explained first. Then you edit real C# and watch it happen: people, forms, trucks and databases move, talk and send each other messages, with sound.
 
 The topics are grouped the way you meet them in .NET work:
 
@@ -33,11 +33,15 @@ There is nothing to install or build. The site is plain HTML and JavaScript.
 | `lessons.js` | The categories and the basic topics, with explanations, goals and answers |
 | `work.js` | The topics from everyday work: CRUD, dependency injection, patterns, architecture |
 | `lang.js` | A small C# interpreter that runs the code in the browser |
-| `stage.js` | Draws the shapes and works out the timing |
+| `stage.js` | Draws the shapes, pictures, bubbles and messages, and works out the timing |
 | `sound.js` | Makes the sound effects |
 | `app.js` | The editor, the player and saved progress |
 | `serve.mjs` | A small local server, only for working on the site |
 | `tests/compare.mjs` | Checks the interpreter against the real C# compiler |
+
+## How the stage explains the code
+
+The interpreter writes down more than the shapes that the code moves. When an object that owns a shape calls another object that owns one, the stage shows the call and the answer travelling between them. When a LINQ rule looks at such an object, it shows a tick or a cross. The lesson code does not have to do anything for that.
 
 ## Test it
 

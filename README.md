@@ -13,7 +13,11 @@ The topics are grouped the way you meet them in .NET work:
 
 Each work topic also shows the same idea in ASP.NET code.
 
-While the code runs, it stops before the important lines and asks what will happen. **Back** and **Next** go one line at a time. Every topic has a few challenges to solve by changing the code.
+While the code runs, it stops before the important lines and asks what will happen. **Back** and **Next** go one line at a time. Every topic has a few challenges to solve by changing the code. The first one is small, and the longer ones can give you a start.
+
+When you come back, there is a short review: up to three questions you have seen before. A question you still know returns after 3, 7, 16 and then 35 days. One you missed returns the next day.
+
+The page speaks English and Tagalog. The code, the words on the stage and the error messages stay English.
 
 ## Run it on your computer
 
@@ -35,6 +39,7 @@ There is nothing to install or build. The site is plain HTML and JavaScript.
 | `lessons.js` | The categories and the basic topics, with explanations, goals and answers |
 | `work.js` | The topics from everyday work: CRUD, dependency injection, patterns, architecture |
 | `asks.js` | The questions that stop the run, and the line where each one belongs |
+| `tagalog.js` | The Tagalog text, looked up by the English text |
 | `lang.js` | A small C# interpreter that runs the code in the browser |
 | `stage.js` | Draws the shapes, pictures, bubbles and messages, and works out the timing |
 | `sound.js` | Makes the sound effects |
@@ -52,7 +57,7 @@ A lesson is one C# program in two parts. The first part is what you learn. The s
 
 ## Test it
 
-You need the .NET 9 SDK with ASP.NET. The test compiles every lesson, every answer and a set of tricky snippets with real C#, then compares the results with the interpreter. The ASP.NET examples are compiled too, with a small stand-in for EF Core. It also checks that every question stops at a line that really runs.
+You need the .NET 9 SDK with ASP.NET. The test compiles every lesson, every answer and a set of tricky snippets with real C#, then compares the results with the interpreter. The ASP.NET examples are compiled too, with a small stand-in for EF Core. It also checks that every question stops at a line that really runs, and that no Tagalog text is missing.
 
 ```
 node tests/compare.mjs

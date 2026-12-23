@@ -14,6 +14,10 @@
   const stack = matchMedia('(max-width:600px),(max-width:900px) and (orientation:portrait)');
   let target = 0, since = 0; // where the page is sliding to, and since when
   const cover = () => (stack.matches ? $('show').offsetHeight : 0), under = e => e.getBoundingClientRect().top + scrollY - cover() - 4, listing = () => $(phase === 'learn' ? 'read' : 'ed');
+  // On upright phones the buttons and the slider stay at the bottom of the screen.
+  const floor = () => innerHeight - 16 - (stack.matches ? $('ctl').offsetHeight : 0);
+  // While the keyboard is open there is only room for the stage and the code.
+  const vv = window.visualViewport, typed = () => document.body.classList.toggle('typing', document.activeElement === $('code') && !!vv && innerHeight - vv.height * vv.scale > 120); vv?.addEventListener('resize', typed); for (const k of ['focus', 'blur']) $('code').addEventListener(k, typed);
   const clamp = y => Math.round(Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)));
   function slide(y, smooth = true) { target = clamp(y); since = performance.now(); scrollTo({ top: target, behavior: smooth && !calm.matches ? 'smooth' : 'instant' }); }
   // While you play with long code the page does not chase the lines, because they run too fast to read there.
@@ -22,14 +26,14 @@
   function keep() {
     const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!e) return; const moving = Math.abs(scrollY - target) > 2;
     if (moving && performance.now() - since > 700) slide(target, false);
-    const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < cover() || b.bottom + off > innerHeight - 16) slide(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3)));
+    const b = e.getBoundingClientRect(), off = scrollY - target; if (b.top + off < cover() || b.bottom + off > floor()) slide(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3)));
   }
   // Dragging the slider walks through the code: the page glides to the line that did this part.
   // The place to go changes all the time, so this moves a bit every frame instead of using the browser's own smooth scroll.
   let chase = 0, goal = 0;
   function walk() {
     const e = $(phase === 'learn' ? 'lines' : 'hl').children[mark - 1]; if (!chase) goal = scrollY; follow = true;
-    if (e) { const b = e.getBoundingClientRect(), top = b.top + scrollY - goal, room = stack.matches ? 0 : 70; if (top < cover() + room || top + b.height > innerHeight - 16 - room) goal = clamp(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3))); }
+    if (e) { const b = e.getBoundingClientRect(), top = b.top + scrollY - goal, room = stack.matches ? 0 : 70; if (top < cover() + room || top + b.height > floor() - room) goal = clamp(Math.max(under(listing()), under(e) - (stack.matches ? 60 : innerHeight * .3))); }
     if (chase) return; let y = scrollY, was = performance.now();
     const step = now => {
       if (!follow || playing) { chase = 0; return; } const k = calm.matches ? 1 : 1 - Math.exp(-Math.max(0, now - was) / 90); was = now; y += (goal - y) * k; const there = Math.abs(goal - y) < 1;

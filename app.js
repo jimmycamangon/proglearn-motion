@@ -56,47 +56,59 @@
   const guided = (line, seen, all, e) => { if (e) return extra(e, true); const note = T(L().notes[line - 1] || ''); return seen > 1 ? Math.min(.45, 6 / all) : note ? 1 + note.length * .034 : .3; };
   const quick = (line, seen, all, e) => e ? extra(e, false) : Math.min(.16, 1.8 / all);
   function frame() {
-    if (!show) return; stage.seek(P); const idle = !$('big').hidden, s = show.seg(P), sec = idle ? 0 : show.time(P), over = P >= show.end;
+    if (!show) return; stage.seek(P); const idle = !$('big').hidden, s = show.seg(P), learn = phase === 'learn', sec = idle ? 0 : show.time(P), over = P >= show.end;
     $('scrub').value = idle ? 0 : Math.round(P / show.end * 1000); $('play').textContent = T(playing ? 'Pause' : over && !idle ? 'Replay' : 'Play');
     for (const u of $('tl').querySelectorAll('u')) u.style.left = show.r.total ? `${sec / show.r.total * 100}%` : '0';
     $('scrub').setAttribute('aria-valuetext', `${Math.round(P / show.end * 100)}%`);
-    const line = idle || P <= 0 || (over && phase === 'work') ? 0 : s.line; if (line !== mark) { mark = line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
+    const line = idle || (over && !review) || (P <= 0 && !learn) ? 0 : s.line; if (line !== mark) { mark = line; $('cur').innerHTML = learn && line ? paint(L().code.split('\n')[line - 1].trim()) : ''; $('cur').hidden = !learn || !line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
+    // First the line is lit and the stage is dim, then the other way round. So there is one thing to look at.
+    const free = learn && !idle && !ask && !review && !over && !drag, read = free && s.read && P < s.p + s.r; document.body.classList.toggle('reading', read); document.body.classList.toggle('watching', free && playing && !read);
+    $('fwd').classList.toggle('go', free && !playing);
     if (follow && playing && line) keep();
-    if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = T(ask && !(review && ask.told) ? 'Your guess first. This line has not run yet.' : !$('big').hidden ? 'Read about it first, or watch it run line by line.' : P <= 0 ? 'Press Next to go one line at a time.' : over && !review ? 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''); }
+    if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = T(ask && !(review && ask.told) ? 'Your guess first. This line has not run yet.' : idle ? 'Read about it first. Then press Start and go one line at a time.' : over && !review ? 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''); }
     const out = show.r.prints.filter(q => q.p <= P); $('con').hidden = !show.r.prints.length; if (out.length !== +$('con').dataset.n || !out.length) { $('con').dataset.n = out.length; $('con').innerHTML = `<b>${T('Console')}</b>` + (esc(out.map(q => q.text).join('\n')) || ' '); $('con').scrollTop = 1e6; }
   }
+  // The code line and its note get as much room as the longest one needs, so the buttons under them stay in place. On phones the buttons have their own place.
+  function fit() {
+    const u = $('under'); u.style.minHeight = ''; if (phase !== 'learn' || stack.matches) return frame(); const c = L().code.split('\n'); let h = 0; $('cur').hidden = false;
+    L().notes.forEach((n, i) => { if (n) { $('cur').innerHTML = paint(c[i].trim()); $('say').textContent = T(n); h = Math.max(h, u.offsetHeight); } }); u.style.minHeight = `${h}px`; mark = -1; frame();
+  }
+  let wide = 0; addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; if (show && !ask) fit(); } });
   const speed = () => ($('slow').getAttribute('aria-pressed') === 'true' ? .35 : 1), finish = () => { P = show.end; playing = false; if (cheer) SOUND.fire({ name: 'goal', v: 1 }, 1); cheer = false; };
   function tick(now) {
-    if (!playing) return; const from = P, s = show.seg(P), rest = stop < Infinity && !s.ev && P < s.p + s.h ? 4 : 1; // step by step there is no need to wait for the reader
-    P = Math.min(stop, P + Math.min(60, now - prev) / 1000 * speed() * rest); prev = now; const a = asks.find(a => a.p >= from && a.p < P && !passed.has(a.key)); if (a) P = a.p + .0005;
-    SOUND.step(from, P, speed()); if (a) { pose(a); return; } if (P >= show.end) finish(); else if (P >= stop) playing = false; frame(); if (playing) raf = requestAnimationFrame(tick);
+    if (!playing) return; const from = P;
+    P = Math.min(stop, P + Math.min(60, now - prev) / 1000 * speed()); prev = now; const a = asks.find(a => a.p >= from && a.p < P && !passed.has(a.key)); if (a) P = a.p + .0005;
+    SOUND.step(from, P, speed()); if (a) { pose(a); return; } if (P >= show.end) finish(); else if (P >= stop) { playing = false; frame(); if (follow) keep(); return; } frame(); if (playing) raf = requestAnimationFrame(tick);
   }
-  function play(on, from, until = Infinity) { cancelAnimationFrame(raf); SOUND.hush(); if (!(review && ask?.told)) shut(); playing = on; stop = until; $('big').hidden = true; if (from !== undefined) P = from; if (on) { if (P >= show.end) P = 0; if (calm.matches && from === 0 && phase === 'work' && until === Infinity) finish(); else { SOUND.begin(show, P, speed()); prev = performance.now(); raf = requestAnimationFrame(tick); } } frame(); }
+  function play(on, from, until = Infinity) { cancelAnimationFrame(raf); SOUND.hush(); if (!(review && ask?.told)) shut(); playing = on; stop = until; drag = false; $('big').hidden = true; if (from !== undefined) P = from; if (on) { if (P >= show.end) P = 0; if (calm.matches && from === 0 && phase === 'work' && until === Infinity) finish(); else { SOUND.begin(show, P, speed()); prev = performance.now(); raf = requestAnimationFrame(tick); } } frame(); }
 
-  // One step is one line that runs, with everything it sets off.
+  // Step by step: the run waits at a new line until you have read it. Next plays what it does and waits at the line after it.
+  // Lines that come by again, as in a loop, do not wait.
+  let steps = false, drag = false; // steps: going line by line, not with Play. drag: the slider was moved, so nothing is dimmed
+  const seen = () => { const s = show.seg(P); return s.read && P < s.p + s.r ? s.p + s.r : P; }; // past the reading time
+  function land(e) { steps = true; play(false); if (e >= show.end) { finish(); return frame(); } P = e + .0005; const a = asks.find(a => Math.abs(a.p - e) < .002 && !passed.has(a.key)); if (a) return pose(a); frame(); if (follow) keep(); }
   function next() {
-    if (ask) { passed.add(ask.key); return play(true, undefined, stop); }
-    if (playing && stop < Infinity) { P = stop; if (P >= show.end) { finish(); return frame(); } }
-    const fresh = !$('big').hidden || P >= show.end, from = fresh ? 0 : P; if (fresh) reveal(); if (!follow) { follow = true; target = scrollY; }
-    const e = show.edges.find(e => e > from + .002); play(true, from, e === undefined ? show.end : e - .001);
+    if (!$('big').hidden || P >= show.end) { reveal(); const top = $('left').parentElement.getBoundingClientRect().top; if (!stack.matches && top > 0) slide(scrollY + top); return land(0); } // the stage goes to the top, so the buttons stay in place from here on
+    if (!follow) { follow = true; target = scrollY; } steps = true; if (ask && !ask.told) passed.add(ask.key); if (playing && stop < Infinity) return land(stop);
+    const e = show.stops.find(e => e > P + .01); play(true, seen(), e === undefined ? show.end : e + .0005);
   }
-  function back() { if (!$('big').hidden) return; play(false); P = Math.max(0, (show.edges.filter(e => e <= P).at(-1) || 0) - .001); frame(); walk(); }
+  function back() { if (!$('big').hidden) return; const e = show.stops.filter(e => e < P - .01).at(-1) || 0; follow = true; land(e); walk(); }
 
   // ---------- questions: the run stops before an important line and asks what will happen ----------
   function pose(a) {
     playing = false; ask = a; const q = a.q, mix = q.a.map((text, i) => ({ text, i, r: Math.random() })).sort((x, y) => x.r - y.r); document.body.classList.add('asking');
     $('ask').innerHTML = `${review ? `<div class="top"><span>${esc(T('Review {0} of {1}', review.k + 1, review.list.length))}: ${esc(T(L().tab))}</span><button class="link" data-home>${T('Stop')}</button></div>` : ''}<div class="q"><p id="askq" tabindex="-1">${esc(T(q.q))}</p>${review ? '' : `<button class="link" data-skip>${T('Skip')}</button>`}</div><div class="opts">${mix.map(o => `<button data-a="${o.i}">${esc(T(o.text))}</button>`).join('')}${review ? `<button class="link" data-a="x">${T('I am not sure')}</button>` : ''}</div><div role="status"></div>`;
-    $('ask').hidden = false; frame(); SOUND.fire({ name: 'name', v: 1, x: 450 }, .1); $('askq').focus({ preventScroll: true }); if (follow) keep(); if (!stack.matches) $('ctl').scrollIntoView({ block: 'nearest' });
+    $('ask').classList.remove('new'); $('ask').hidden = false; $('ask').offsetWidth; $('ask').classList.add('new'); frame(); SOUND.fire({ name: 'name', v: 1, x: 450 }, .1); $('askq').focus({ preventScroll: true }); if (follow) keep(); if (!stack.matches) $('ctl').scrollIntoView({ block: 'nearest' });
   }
   function shut() { if (!ask) return; const had = $('ask').contains(document.activeElement); ask = null; $('ask').hidden = true; document.body.classList.remove('asking'); if (had) $('play').focus({ preventScroll: true }); }
   $('ask').onclick = e => {
     const b = e.target.closest('button'); if (!b || !ask) return; if ('next' in b.dataset) return ++review.k < review.list.length ? turn() : sum(); if ('home' in b.dataset) return open(...review.home); if ('more' in b.dataset) return recall(pick()); if (b.dataset.see) return jump(+b.dataset.see);
-    if ('skip' in b.dataset) { passed.add(ask.key); return play(true, undefined, stop); } if ('on' in b.dataset) return play(true, undefined, stop);
+    if ('skip' in b.dataset || 'on' in b.dataset) { if ('skip' in b.dataset) passed.add(ask.key); return steps ? next() : play(true, seen()); }
     const right = b.dataset.a === '0', id = L().id; if (right) { (mem.quiz[id] ??= [])[ask.i] = 1; passed.add(ask.key); } if (!review || review.said !== review.k) note(ask.key, right); save(); ask.told = true;
-    for (const x of $('ask').querySelectorAll('[data-a]')) { x.disabled = true; x.classList.add(x.dataset.a === '0' ? 'yes' : x === b ? 'no' : 'other'); }
+    $('ask').classList.remove('new'); for (const x of $('ask').querySelectorAll('[data-a]')) { x.disabled = true; x.classList.add(x.dataset.a === '0' ? 'yes' : x === b ? 'no' : 'other'); }
     const skip = $('ask').querySelector('[data-skip]'); if (skip) skip.hidden = true; $('ask').querySelector('[role=status]').innerHTML = `<p><b class="${right ? 'good' : 'bad'}">${T(right ? 'Right.' : b.dataset.a === 'x' ? 'No problem.' : 'Not quite.')}</b> ${esc(T(ask.q.why))}</p>${review ? `<button class="go" data-next>${T(review.k + 1 < review.list.length ? 'Next question' : 'See how it went')}</button>` : `<button class="go" data-on>${T('Watch it happen')}</button>`}`;
     $('say').textContent = T(right ? 'You saw it coming.' : 'Now watch what really happens.'); SOUND.fire(right ? { name: 'goal', v: .7 } : { name: 'check', v: 1.4, ok: false, x: 450 }, .2); $('ask').querySelector('[role=status] button').focus({ preventScroll: true });
-    if (review) { if (!right && review.said !== review.k) review.miss.push(at); review.said = review.k; document.body.classList.remove('asking'); play(true); } if (follow) keep(); // in a review the answer plays behind the card
+    if (review) { if (!right && review.said !== review.k) review.miss.push(at); review.said = review.k; document.body.classList.remove('asking'); play(true, seen()); } if (follow) keep(); // in a review the answer plays behind the card
   };
 
   // ---------- review: questions come back after 1 day, then after 3, 7, 16 and 35 days; a miss starts over ----------
@@ -110,7 +122,7 @@
   function recall(list) { if (!list.length) return; review = { list, k: 0, miss: [], home: review?.home || [at, phase] }; turn(); }
   function turn() { const x = review.list[review.k]; open(place(x.id), 'learn', true); const a = questions(L(), true).find(a => a.i === x.i); asks = []; if (!a) return sum(); $('big').hidden = true; reveal(); P = a.p + .0005; pose(a); }
   function sum() {
-    play(false); ask = { told: true }; $('ask').hidden = false; const n = review.list.length, miss = [...new Set(review.miss)], more = Math.min(3, due().length); bars();
+    play(false); ask = { told: true }; $('ask').classList.remove('new'); $('ask').hidden = false; const n = review.list.length, miss = [...new Set(review.miss)], more = Math.min(3, due().length); bars();
     $('ask').innerHTML = `<p id="askq" tabindex="-1">${esc(T('{0} of {1} right.', n - review.miss.length, n))} ${T(review.miss.length ? 'Nice work. What you missed comes back tomorrow.' : 'You still know it. These come back after a longer break.')}</p><div class="opts">${miss.map(i => `<button data-see="${i}">${esc(T('Watch {0} again', T(LESSONS[i].tab)))}</button>`).join('')}${more ? `<button data-more>${esc(T('{0} more questions', more))}</button>` : ''}<button class="go" data-home>${esc(T('Go on with {0}', T(LESSONS[review.home[0]].tab)))}</button></div>`;
     $('askq').focus({ preventScroll: true }); if (!review.miss.length) SOUND.fire({ name: 'goal', v: 1 }, 1);
   }
@@ -221,8 +233,8 @@
       $('job').hidden = $('proj').hidden = !l.real; $('proj').open = false; if (l.real) { $('job').innerHTML = `<b>${T('At work:')}</b> ${esc(T(l.job))}`; $('real').innerHTML = l.real.split('\n').map(paint).join('\n'); }
       $('lines').innerHTML = l.code.split('\n').map((x, j) => `<span style="--in:${/^ */.exec(x)[0].length + 2}ch">${paint(x) || ' '}${l.notes[j] ? `<small>${esc(T(l.notes[j]))}</small>` : ''}</span>`).join('');
       $('dbox').hidden = !l.draw; $('dbox').open = false; $('dlines').innerHTML = (l.draw || '').split('\n').map(paint).join('\n');
-      run({ still: true }); $('big').hidden = false; $('big').textContent = T('Watch it run'); if (asks.length) P = Math.max(0, asks[0].p - .001); frame(); // the picture must not give away the answers
-    } else { fill(mem.code[l.id] ?? l.code, mem.draw[l.id] ?? l.draw ?? ''); hinted.clear(); sel = Math.max(0, l.goals.findIndex((g, i) => !mem.done[l.id]?.[i])); errLine = 0; goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(whole(l)); show = STAGE.plan(ok, quick, l.code.split('\n').length); stage.load(show); timeline(ok); P = show.end; frame(); }
+      run({ still: true }); $('big').hidden = false; $('big').textContent = T('Start'); if (asks.length) P = Math.max(0, asks[0].p - .001); fit(); // the picture must not give away the answers
+    } else { fill(mem.code[l.id] ?? l.code, mem.draw[l.id] ?? l.draw ?? ''); hinted.clear(); sel = Math.max(0, l.goals.findIndex((g, i) => !mem.done[l.id]?.[i])); errLine = 0; fit(); goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(whole(l)); show = STAGE.plan(ok, quick, l.code.split('\n').length); stage.load(show); timeline(ok); P = show.end; frame(); }
       if (stack.matches) slide(under($('phase')) - 8, false); }
   }
   const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); follow = false; cancelAnimationFrame(chase); chase = 0; scrollTo(0, 0); if (location.hash !== h) location.hash = h; else open(i, ph); };
@@ -233,9 +245,9 @@
   const onward = () => { jump(at + 1); $('pA').focus({ preventScroll: true }); }; $('next').onclick = onward; $('fwd').onclick = next; $('back').onclick = back;
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) jump(+b.dataset.i); };
   $('pA').onclick = () => jump(at); $('pB').onclick = $('ready').onclick = () => jump(at, 'work');
-  $('big').onclick = () => { play(true, 0); $('play').focus({ preventScroll: true }); reveal(); }; $('run').onclick = go;
-  $('play').onclick = () => { if ($('big').hidden) play(!playing); else play(true, 0); if (playing) reveal(); };
-  $('scrub').oninput = e => { play(false, e.target.value / 1000 * show.end); walk(); };
+  $('big').onclick = () => { next(); $('fwd').focus({ preventScroll: true }); }; $('run').onclick = go;
+  $('play').onclick = () => { steps = false; if (!$('big').hidden) play(true, 0); else play(!playing, playing || P >= show.end ? undefined : seen()); if (playing) reveal(); };
+  $('scrub').oninput = e => { const to = e.target.value / 1000 * show.end; play(false); P = to; drag = true; frame(); walk(); };
   $('slow').onclick = () => $('slow').setAttribute('aria-pressed', $('slow').getAttribute('aria-pressed') !== 'true');
   const sound = on => { SOUND.on = on; if (!on) SOUND.hush(); $('snd').setAttribute('aria-pressed', on); $('snd').title = T(on ? 'Sound is on' : 'Sound is off'); };
   $('snd').onclick = () => { mem.mute = SOUND.on; save(); sound(!mem.mute); SOUND.wake(); }; sound(!mem.mute);

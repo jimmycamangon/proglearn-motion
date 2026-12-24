@@ -13,8 +13,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* The theme button sets data-mode, and these two lists do the rest. They must not lean on color-scheme: a page around this one may fix that. */
-:root{color-scheme:dark;--stage:#060607;--pit:#060607;--bg:#0e0e10;--deep:#161619;--ink:#ececef;--soft:#9a9aa3;--line:#2b2b30;--hit:#1f1f24;--btn:#ececef;--kw:#a9b6ea;--str:#dcab98;--num:#dcc791;--bad:#ef9aa5;--good:#93cdb0;--oops:#55232f;--pick:#4f5a8caa;--keep:100%;--mono:"JetBrains Mono",Consolas,monospace}
-:root[data-mode=light]{color-scheme:light;--stage:#ececee;--pit:#e2e2e6;--bg:#fafafa;--deep:#e2e2e5;--ink:#17171a;--soft:#5e5e66;--line:#cfcfd4;--hit:#e6e6ea;--btn:#17171a;--kw:#3f4c94;--str:#8f4630;--num:#7a5a10;--bad:#a3263a;--good:#256b4f;--oops:#f6d3d8;--pick:#bcc4f5aa;--keep:60%}
+:root{color-scheme:dark;--stage:#060607;--pit:#060607;--bg:#0e0e10;--deep:#161619;--ink:#ececef;--soft:#9a9aa3;--line:#2b2b30;--hit:#1f1f24;--btn:#ececef;--kw:#a9b6ea;--str:#dcab98;--num:#dcc791;--bad:#ef9aa5;--good:#93cdb0;--oops:#55232f;--pick:#4f5a8caa;--ask:#f0c75e;--keep:100%;--mono:"JetBrains Mono",Consolas,monospace}
+:root[data-mode=light]{color-scheme:light;--stage:#ececee;--pit:#e2e2e6;--bg:#fafafa;--deep:#e2e2e5;--ink:#17171a;--soft:#5e5e66;--line:#cfcfd4;--hit:#e6e6ea;--btn:#17171a;--kw:#3f4c94;--str:#8f4630;--num:#7a5a10;--bad:#a3263a;--good:#256b4f;--oops:#f6d3d8;--pick:#bcc4f5aa;--ask:#a06f00;--keep:60%}
 *{box-sizing:border-box;min-width:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 body{margin:0;padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);background:var(--bg);color:var(--ink);font:16px/1.55 Outfit,"Segoe UI",sans-serif}
 button{font:inherit;color:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:none;padding:6px 16px;cursor:pointer}
@@ -44,8 +44,11 @@ main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);min-heigh
 #c{display:block;width:100%;aspect-ratio:9/5;touch-action:pan-y}
 #big{position:absolute;inset:0;margin:auto;width:max-content;height:52px;border-radius:26px;padding:0 28px;font-size:17px;box-shadow:0 0 0 10px color-mix(in srgb,var(--pit) 80%,transparent)}
 #say{min-height:58px;padding:12px 4px 6px;font-size:clamp(17px,1.5vw,20px);line-height:1.35;font-weight:300}
+/* Step by step: the line and its note light up first, then the stage. */
+#cur{margin:10px 0 0;padding:7px 12px;border-radius:8px;background:var(--hit);box-shadow:inset 3px 0 var(--ask);font:15px/1.5 var(--mono);font-variant-ligatures:none;white-space:pre-wrap;overflow-wrap:anywhere}#cur+#say{min-height:0;padding-top:8px}
+#c,#under,#lines{transition:opacity .3s}.reading #c{opacity:.4}.watching :is(#under,#lines){opacity:.5}
 #ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:12px}
-#ctl>button{flex:none}#ctl input{flex:1 1 80px;accent-color:var(--ink);height:44px}
+#ctl>button{flex:none}#play{min-width:82px}#fwd{min-width:80px}#ctl input{flex:1 1 80px;accent-color:var(--ink);height:44px}
 #slow[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #snd{width:48px;padding:0;display:grid;place-items:center}#snd svg{width:24px;height:24px}#snd[aria-pressed=true] .no,#snd[aria-pressed=false] .yes{display:none}#snd[aria-pressed=false]{color:var(--soft)}
 #low{padding:4px max(20px,2vw) 24px;display:grid;gap:14px;align-content:start}
@@ -93,8 +96,13 @@ pre i{font-style:normal;color:var(--kw);font-weight:600}pre em{font-style:normal
 #gbox{background:var(--deep);border-radius:12px;padding:8px 18px;display:grid;gap:2px}#ghead{display:flex;align-items:center;justify-content:space-between;gap:10px}#ghead h2{font-size:15px;color:var(--soft)}
 #dots{display:flex;margin-right:-10px}#dots button{border:0;width:44px;padding:0;display:grid;place-items:center}#dots span{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);font-size:14px;line-height:26px}
 #dots [aria-current=true] span{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}#dots .ok span{color:var(--good);border-color:var(--good)}#gtext{font-size:17px;outline-offset:4px}#gact .link:first-child{margin-left:-10px}#gact{min-height:48px}#gact .ok{color:var(--good);font-weight:500;padding-right:8px}#gbox .note{font-size:15px}#cnt{font-size:14px;opacity:.75}#cnt:empty{display:none}
-#ask{flex:1 0 100%;order:-2;display:grid;gap:8px;padding:12px 16px 14px;border-radius:12px;background:var(--deep);max-height:58dvh;overflow-y:auto}
-.q{display:flex;gap:8px;align-items:start;justify-content:space-between}#askq{font-size:18px;line-height:1.35;outline:0;padding-top:4px}.q .link{margin:-6px -10px 0 0}
+#ask{border:2px solid transparent;flex:1 0 100%;order:-2;display:grid;gap:8px;padding:12px 16px 14px;border-radius:12px;background:var(--deep);max-height:58dvh;overflow-y:auto}
+/* A new question: a gold edge that stays until the answer, and two soft rings when it comes in */
+#ask.new{border-color:var(--ask);background:color-mix(in srgb,var(--ask) 9%,var(--deep));animation:come .38s cubic-bezier(.2,.9,.3,1.25),ring .9s .25s ease-out 2}
+#ask.new #askq::before{content:"?";display:inline-grid;place-items:center;width:25px;height:25px;margin-right:9px;border-radius:50%;background:var(--ask);color:var(--bg);font-size:17px;font-weight:600;line-height:1}
+@keyframes come{from{opacity:0;transform:translateY(18px) scale(.97)}}@keyframes ring{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--ask) 65%,transparent)}to{box-shadow:0 0 0 12px transparent}}
+@media(prefers-reduced-motion:reduce){#ask.new{animation:none}}
+.q{display:flex;gap:8px;align-items:start;justify-content:space-between}#askq{font-size:18px;line-height:1.35;outline:0;padding-top:4px}.q .link{margin:-6px -10px 0 0;flex:none}#ask{grid-template-columns:minmax(0,1fr)}
 .opts{display:grid;gap:6px}.opts button{text-align:left;background:var(--bg)}.opts .yes{border-color:var(--good);color:var(--good)}.opts .no{border-color:var(--bad);color:var(--bad)}.opts .yes::before{content:"\2713";margin-right:8px}.opts .no::before{content:"\2717";margin-right:8px}.opts .other{display:none}.opts button:disabled{opacity:1}
 #ask [role=status]{display:grid;gap:10px;justify-items:start}#ask [role=status]:empty{display:none}#ask .good{color:var(--good)}#ask .bad{color:var(--bad)}.asking #lines small{visibility:hidden}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500}
@@ -102,13 +110,13 @@ summary::before{content:"+";width:22px;font:600 18px var(--mono)}details[open] s
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;font-size:15px}dt{font:14px/1.6 var(--mono)}dd{margin:0;color:var(--soft)}
 .note{color:var(--soft);font-size:14px}
 /* Phones held upright (same rule in app.js): the stage stays on top and the code sits right under it. */
-@media(max-width:600px),(max-width:900px) and (orientation:portrait){#left{display:contents}html{scroll-padding:calc(min(56vw,38dvh) + 50px) 0 calc(118px + env(safe-area-inset-bottom))}body{padding-bottom:calc(108px + env(safe-area-inset-bottom))}#show{position:sticky;top:0;z-index:3;background:var(--stage);padding:8px 12px 0}#view{width:min(100%,calc(38dvh * 1.8));margin-inline:auto}#say{min-height:40px;padding:7px 4px;font-size:16px}#ctl{position:fixed;inset:auto 0 0;z-index:4;gap:4px 6px;padding:4px 12px calc(8px + env(safe-area-inset-bottom));background:var(--stage);border-top:1px solid var(--line)}#ctl #scrub{flex:1 0 100%;order:-1}#ctl #play{flex:1}#ask{margin-top:4px;padding:8px 14px 10px;gap:6px;max-height:50dvh}#askq{font-size:17px}main{display:flex;flex-direction:column}#side{order:2;padding-top:16px}#low{order:3;padding-top:20px}}
+@media(max-width:600px),(max-width:900px) and (orientation:portrait){#left{display:contents}html{scroll-padding:calc(min(56vw,38dvh) + 50px) 0 calc(118px + env(safe-area-inset-bottom))}body{padding-bottom:calc(108px + env(safe-area-inset-bottom))}#show{position:sticky;top:0;z-index:3;background:var(--stage);padding:8px 12px 0}#view{width:min(100%,calc(38dvh * 1.8));margin-inline:auto}#say{min-height:40px;padding:7px 4px;font-size:16px}#cur{margin-top:8px;padding:6px 10px;font-size:14px}.asking #say{display:none}.asking #under{padding-bottom:8px}#ctl{position:fixed;inset:auto 0 0;z-index:4;gap:4px 6px;padding:4px 12px calc(8px + env(safe-area-inset-bottom));background:var(--stage);border-top:1px solid var(--line)}#ctl #scrub{flex:1 0 100%;order:-1}#ctl #play{flex:1}#ask{margin-top:4px;padding:8px 14px 10px;gap:6px;max-height:50dvh}.asking #ctl>button{display:none}#askq{font-size:17px}main{display:flex;flex-direction:column}#side{order:2;padding-top:16px}#low{order:3;padding-top:20px}}
 /* Phones held sideways: stage on the left stays put while the code scrolls. */
-@media(min-width:601px) and (max-height:600px){#view{width:min(100%,calc((100dvh - 130px) * 1.8));margin-inline:auto}#say{min-height:0;padding:6px 4px;font-size:16px}#ctl{gap:6px}#ctl input{flex-basis:50px}.asking :is(#ctl>button,#scrub){display:none}.asking #view{width:max(180px,calc((100dvh - 275px) * 1.8))}#ask{max-height:none;padding:8px 14px 10px;gap:6px}}
+@media(min-width:601px) and (max-height:600px){#view{width:min(100%,calc((100dvh - 194px) * 1.8));margin-inline:auto}#cur{margin-top:6px;padding:4px 10px;font-size:13px}.asking #say{display:none}.asking #under{min-height:0!important;padding-bottom:6px}#say{min-height:0;padding:6px 4px;font-size:16px}#ctl{gap:6px}#ctl input{flex-basis:50px}.asking :is(#ctl>button,#scrub){display:none}.asking #view{width:max(130px,calc((100dvh - 300px) * 1.8))}#ask{max-height:none;padding:8px 14px 10px;gap:6px}}
 @media(max-width:600px) and (pointer:coarse){body.typing{padding-bottom:0}.typing :is(#say,#ctl){display:none}.typing #show{padding-bottom:8px}.typing #view{width:64%}}
 @media(max-width:900px){#cats{order:3;width:100%;margin-left:-3px}#lang{margin-left:auto}nav{padding-right:30px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 34px),#0000);mask-image:linear-gradient(90deg,#000 calc(100% - 34px),#0000)}}
 @media(max-width:700px){dl{grid-template-columns:minmax(0,1fr);gap:0}dd{padding-bottom:8px}}
-@media(max-width:900px){#slow span{display:none}#ctl>button{padding-inline:11px}#ctl #snd{padding:0;width:46px}}
+@media(max-width:900px){#slow span{display:none}#ctl>button{padding-inline:11px}#fwd{min-width:66px}#ctl #snd{padding:0;width:46px}}
 </style>
 <script>{let m;try{m=JSON.parse(localStorage.getItem("motion.v1")).mode}catch{}document.documentElement.dataset.mode=m==="light"?"light":"dark"}</script>
 </head>
@@ -118,8 +126,8 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;f
 <main>
   <div id="left">
   <section id="show" aria-label="Stage">
-    <div id="view"><canvas id="c" role="img" data-l="The stage where the shapes from the code move"></canvas><button id="big" class="go">Watch it run</button></div>
-    <p id="say" aria-live="polite"></p>
+    <div id="view"><canvas id="c" role="img" data-l="The stage where the shapes from the code move"></canvas><button id="big" class="go">Start</button></div>
+    <div id="under"><pre id="cur" hidden></pre><p id="say" aria-live="polite"></p></div>
     <div id="ctl"><div id="ask" role="group" aria-labelledby="askq" hidden></div><button id="back" title="Back one line" data-l="Back one line" data-t>Back</button><button id="play">Play</button><button id="fwd" title="Next line" data-l="Next line" data-t>Next</button><input id="scrub" type="range" min="0" max="1000" value="0" data-l="Position in the animation"><button id="slow" aria-pressed="false" data-t>Slow<span> motion</span></button><button id="snd" aria-pressed="true" data-l="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" fill="currentColor"/><path class="yes" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/><path class="no" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button></div>
   </section>
   <section id="low" aria-label="Timeline and output">

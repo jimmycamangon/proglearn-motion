@@ -13,7 +13,7 @@ The topics are grouped the way you meet them in .NET work:
 
 Each work topic also shows the same idea in ASP.NET code.
 
-While the code runs, it stops before the important lines and asks what will happen. **Back** and **Next** go one line at a time. Every topic has a few challenges to solve by changing the code. The first one is small, and the longer ones can give you a start.
+In a lesson you read one line, watch what it does, and then it waits for you. While you read, the stage is dim. While it moves, the code is dim. **Next** goes on, **Back** goes back, and **Play** runs it all without waiting. Before the important lines it asks what will happen. Every topic has a few challenges to solve by changing the code. The first one is small, and the longer ones can give you a start.
 
 When you come back, there is a short review: up to three questions you have seen before. A question you still know returns after 3, 7, 16 and then 35 days. One you missed returns the next day.
 

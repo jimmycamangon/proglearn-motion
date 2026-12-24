@@ -16,10 +16,12 @@
   let stop = Infinity, asks = [], ask = null, review = null; const passed = new Set(); // stop: where a single step ends. asks: the questions in this run. ask: the one on screen now.
   const L = () => LESSONS[at], code = $('code'), cat = l => l.cat || 'basics', full = l => l.goals.length > 0 && l.goals.every((g, i) => mem.done[l.id]?.[i]);
 
+  const name = l => T(l.about ? CATS.find(c => c[0] === cat(l))[1] : l.tab); // a story about a category goes by the name of that category
+
   // ---------- keep the running code in view: under the stage on phones, beside it on wide screens ----------
   const stack = matchMedia('(max-width:600px),(max-width:900px) and (orientation:portrait)');
   let target = 0, since = 0; // where the page is sliding to, and since when
-  const cover = () => (stack.matches ? $('show').offsetHeight : 0), under = e => e.getBoundingClientRect().top + scrollY - cover() - 4, listing = () => $(phase === 'learn' ? 'read' : L().goals.length ? 'gbox' : 'ed');
+  const cover = () => (stack.matches ? $('show').offsetHeight : 0), under = e => e.getBoundingClientRect().top + scrollY - cover() - 4, listing = () => $(L().about ? 'title' : phase === 'learn' ? 'read' : L().goals.length ? 'gbox' : 'ed');
   // On upright phones the buttons and the slider stay at the bottom of the screen.
   const floor = () => innerHeight - 16 - (stack.matches ? $('ctl').offsetHeight : 0);
   // While the keyboard is open there is only room for the stage and the code.
@@ -55,22 +57,25 @@
   const extra = (e, slow) => (e.k === 'check' ? (slow ? .34 : .1) : slow ? (.75 + Math.min(.6, e.text.length * .02)) * (e.nth > 2 ? .6 : 1) : .32); // showing a call, an answer, or a rule looking at one item
   const guided = (line, seen, all, e) => { if (e) return extra(e, true); const note = T(L().notes[line - 1] || ''); return seen > 1 ? Math.min(.45, 6 / all) : note ? 1 + note.length * .034 : .3; };
   const quick = (line, seen, all, e) => e ? extra(e, false) : Math.min(.16, 1.8 / all);
+  let wasOver = false;
   function frame() {
     if (!show) return; stage.seek(P); const idle = !$('big').hidden, s = show.seg(P), learn = phase === 'learn', sec = idle ? 0 : show.time(P), over = P >= show.end;
-    $('scrub').value = idle ? 0 : Math.round(P / show.end * 1000); $('play').textContent = T(playing ? 'Pause' : over && !idle ? 'Replay' : 'Play');
+    $('scrub').value = idle ? 0 : Math.round(P / show.end * 1000); const is = playing ? 'pause' : over && !idle ? 'replay' : 'play'; if ($('play').dataset.is !== is || !$('play').title) { $('play').dataset.is = is; $('play').title = T({ pause: 'Pause', replay: 'Replay', play: 'Play' }[is]); $('play').setAttribute('aria-label', $('play').title); }
+    const last = over && !idle && !review; if (last !== $('fwd').disabled) { const had = document.activeElement === $('fwd'); $('fwd').disabled = last; if (last && had) setTimeout(() => $(learn ? 'ready' : 'play').focus({ preventScroll: true })); }
+    const done = learn && over && !idle && !review; if (document.body.classList.toggle('over', done) !== wasOver) { wasOver = done; if (done && L().about) $('used').open = true; } document.body.classList.toggle('started', learn && !idle);
     for (const u of $('tl').querySelectorAll('u')) u.style.left = show.r.total ? `${sec / show.r.total * 100}%` : '0';
     $('scrub').setAttribute('aria-valuetext', `${Math.round(P / show.end * 100)}%`);
-    const line = idle || (over && !review) || (P <= 0 && !learn) ? 0 : s.line; if (line !== mark) { mark = line; $('cur').innerHTML = learn && line ? paint(L().code.split('\n')[line - 1].trim()) : ''; $('cur').hidden = !learn || !line; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
+    const line = idle || (over && !review) || (P <= 0 && !learn) ? 0 : s.line; if (line !== mark) { mark = line; $('cur').innerHTML = learn && line ? paint(L().code.split('\n')[line - 1].trim()) : ''; $('cur').hidden = !learn || !line || !!L().about; for (const id of ['hl', 'lines']) [...$(id).children].forEach((e, i) => e.classList.toggle('now', i + 1 === line)); }
     // First the line is lit and the stage is dim, then the other way round. So there is one thing to look at.
     const free = learn && !idle && !ask && !review && !over && !drag, read = free && s.read && P < s.p + s.r; document.body.classList.toggle('reading', read); document.body.classList.toggle('watching', free && playing && !read);
     $('fwd').classList.toggle('go', free && !playing);
     if (follow && playing && line) keep();
-    if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = T(ask && !(review && ask.told) ? 'Your guess first. This line has not run yet.' : idle ? 'Read about it first. Then press Start and go one line at a time.' : over && !review ? 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''); }
-    const out = show.r.prints.filter(q => q.p <= P); $('con').hidden = !show.r.prints.length; if (out.length !== +$('con').dataset.n || !out.length) { $('con').dataset.n = out.length; $('con').innerHTML = `<b>${T('Console')}</b>` + (esc(out.map(q => q.text).join('\n')) || ' '); $('con').scrollTop = 1e6; }
+    if (phase === 'learn') { let i = line; while (i > 1 && !L().notes[i - 1]) i--; $('say').textContent = T(ask && !(review && ask.told) ? 'Your guess first. This line has not run yet.' : idle ? (L().about ? 'See what it is for. Press Start and go one step at a time.' : 'Read about it first. Then press Start and go one line at a time.') : over && !review ? L().about ? 'That is the idea. Now pick a topic.' : 'That is the whole program. Now try changing it yourself.' : L().notes[i - 1] || ''); }
+    const out = show.r.prints.filter(q => q.p <= P); $('con').hidden = !out.length || learn && idle; if (out.length !== +$('con').dataset.n || !out.length) { $('con').dataset.n = out.length; $('con').innerHTML = `<b>${T('Console')}</b>` + (esc(out.map(q => q.text).join('\n')) || ' '); $('con').scrollTop = 1e6; }
   }
   // The code line and its note get as much room as the longest one needs, so the buttons under them stay in place. On phones the buttons have their own place.
   function fit() {
-    const u = $('under'); u.style.minHeight = ''; if (phase !== 'learn' || stack.matches) return frame(); const c = L().code.split('\n'); let h = 0; $('cur').hidden = false;
+    const u = $('under'); u.style.minHeight = ''; if (phase !== 'learn' || stack.matches) return frame(); const c = L().code.split('\n'); let h = 0; $('cur').hidden = !!L().about;
     L().notes.forEach((n, i) => { if (n) { $('cur').innerHTML = paint(c[i].trim()); $('say').textContent = T(n); h = Math.max(h, u.offsetHeight); } }); u.style.minHeight = `${h}px`; mark = -1; frame();
   }
   let wide = 0; addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; if (show && !ask) fit(); } });
@@ -87,8 +92,9 @@
   let steps = false, drag = false; // steps: going line by line, not with Play. drag: the slider was moved, so nothing is dimmed
   const seen = () => { const s = show.seg(P); return s.read && P < s.p + s.r ? s.p + s.r : P; }; // past the reading time
   function land(e) { steps = true; play(false); if (e >= show.end) { finish(); return frame(); } P = e + .0005; const a = asks.find(a => Math.abs(a.p - e) < .002 && !passed.has(a.key)); if (a) return pose(a); frame(); if (follow) keep(); }
+  const curtain = () => { $('big').hidden = true; if (phase === 'learn') document.body.classList.add('started'); document.body.classList.remove('over'); }; // from the explanation to the code, before the page slides there
   function next() {
-    if (!$('big').hidden || P >= show.end) { reveal(); const top = $('left').parentElement.getBoundingClientRect().top; if (!stack.matches && top > 0) slide(scrollY + top); return land(0); } // the stage goes to the top, so the buttons stay in place from here on
+    if (!$('big').hidden || P >= show.end) { curtain(); reveal(); const top = $('left').parentElement.getBoundingClientRect().top; if (!stack.matches && top > 0) slide(scrollY + top); return land(0); } // the stage goes to the top, so the buttons stay in place from here on
     if (!follow) { follow = true; target = scrollY; } steps = true; if (ask && !ask.told) passed.add(ask.key); if (playing && stop < Infinity) return land(stop);
     const e = show.stops.find(e => e > P + .01); play(true, seen(), e === undefined ? show.end : e + .0005);
   }
@@ -97,7 +103,7 @@
   // ---------- questions: the run stops before an important line and asks what will happen ----------
   function pose(a) {
     playing = false; ask = a; const q = a.q, mix = q.a.map((text, i) => ({ text, i, r: Math.random() })).sort((x, y) => x.r - y.r); document.body.classList.add('asking');
-    $('ask').innerHTML = `${review ? `<div class="top"><span>${esc(T('Review {0} of {1}', review.k + 1, review.list.length))}: ${esc(T(L().tab))}</span><button class="link" data-home>${T('Stop')}</button></div>` : ''}<div class="q"><p id="askq" tabindex="-1">${esc(T(q.q))}</p>${review ? '' : `<button class="link" data-skip>${T('Skip')}</button>`}</div><div class="opts">${mix.map(o => `<button data-a="${o.i}">${esc(T(o.text))}</button>`).join('')}${review ? `<button class="link" data-a="x">${T('I am not sure')}</button>` : ''}</div><div role="status"></div>`;
+    $('ask').innerHTML = `${review ? `<div class="top"><span>${esc(T('Review {0} of {1}', review.k + 1, review.list.length))}: ${esc(name(L()))}</span><button class="link" data-home>${T('Stop')}</button></div>` : ''}<div class="q"><p id="askq" tabindex="-1">${esc(T(q.q))}</p>${review ? '' : `<button class="link" data-skip>${T('Skip')}</button>`}</div><div class="opts">${mix.map(o => `<button data-a="${o.i}">${esc(T(o.text))}</button>`).join('')}${review ? `<button class="link" data-a="x">${T('I am not sure')}</button>` : ''}</div><div role="status"></div>`;
     $('ask').classList.remove('new'); $('ask').hidden = false; $('ask').offsetWidth; $('ask').classList.add('new'); frame(); SOUND.fire({ name: 'name', v: 1, x: 450 }, .1); $('askq').focus({ preventScroll: true }); if (follow) keep(); if (!stack.matches) $('ctl').scrollIntoView({ block: 'nearest' });
   }
   function shut() { if (!ask) return; const had = $('ask').contains(document.activeElement); ask = null; $('ask').hidden = true; document.body.classList.remove('asking'); if (had) $('play').focus({ preventScroll: true }); }
@@ -120,10 +126,10 @@
   function pick() { const all = due().map(x => ({ ...x, r: Math.random() })).sort((a, b) => a.d - b.d || a.r - b.r), out = []; for (const x of [...all.filter((x, i) => all.findIndex(y => y.id === x.id) === i), ...all]) if (out.length < 3 && !out.includes(x)) out.push(x); return out; }
   const place = id => LESSONS.findIndex(l => l.id === id);
   function recall(list) { if (!list.length) return; review = { list, k: 0, miss: [], home: review?.home || [at, phase] }; turn(); }
-  function turn() { const x = review.list[review.k]; open(place(x.id), 'learn', true); const a = questions(L(), true).find(a => a.i === x.i); asks = []; if (!a) return sum(); $('big').hidden = true; reveal(); P = a.p + .0005; pose(a); }
+  function turn() { const x = review.list[review.k]; open(place(x.id), 'learn', true); const a = questions(L(), true).find(a => a.i === x.i); asks = []; if (!a) return sum(); curtain(); reveal(); P = a.p + .0005; pose(a); }
   function sum() {
     play(false); ask = { told: true }; $('ask').classList.remove('new'); $('ask').hidden = false; const n = review.list.length, miss = [...new Set(review.miss)], more = Math.min(3, due().length); bars();
-    $('ask').innerHTML = `<p id="askq" tabindex="-1">${esc(T('{0} of {1} right.', n - review.miss.length, n))} ${T(review.miss.length ? 'Nice work. What you missed comes back tomorrow.' : 'You still know it. These come back after a longer break.')}</p><div class="opts">${miss.map(i => `<button data-see="${i}">${esc(T('Watch {0} again', T(LESSONS[i].tab)))}</button>`).join('')}${more ? `<button data-more>${esc(T('{0} more questions', more))}</button>` : ''}<button class="go" data-home>${esc(T('Go on with {0}', T(LESSONS[review.home[0]].tab)))}</button></div>`;
+    $('ask').innerHTML = `<p id="askq" tabindex="-1">${esc(T('{0} of {1} right.', n - review.miss.length, n))} ${T(review.miss.length ? 'Nice work. What you missed comes back tomorrow.' : 'You still know it. These come back after a longer break.')}</p><div class="opts">${miss.map(i => `<button data-see="${i}">${esc(T('Watch {0} again', T(LESSONS[i].tab)))}</button>`).join('')}${more ? `<button data-more>${esc(T('{0} more questions', more))}</button>` : ''}<button class="go" data-home>${esc(T('Go on with {0}', name(LESSONS[review.home[0]])))}</button></div>`;
     $('askq').focus({ preventScroll: true }); if (!review.miss.length) SOUND.fire({ name: 'goal', v: 1 }, 1);
   }
   let again = [];
@@ -149,7 +155,7 @@
 
   // ---------- running ----------
   function run({ still = false } = {}) {
-    clearTimeout(typing); SOUND.hush(); shut(); const [mine, art] = parts(), src = whole(L(), mine, art), size = mine.split('\n').length, r = CS.run(src, { seed });
+    clearTimeout(typing); SOUND.hush(); shut(); const [mine, art] = parts(), src = whole(L(), mine, art), size = mine.split('\n').length, r = CS.run(src, { seed }); if (L().about) r.binds = []; // no name tags: the story does not show its code
     errLine = r.error ? r.error.line : 0; $('err').hidden = !r.error; if (r.error) $('err').innerHTML = `${r.error.line ? `${T(r.error.line > size ? 'Line {0} (in the drawing code):' : 'Line {0}:', r.error.line)} ` : ''}${esc(r.error.text)} ${r.error.code ? `<small>${esc(r.error.code)}</small>` : ''}`;
     if (phase === 'work') { const id = L().id; if (mine === L().code) delete mem.code[id]; else mem.code[id] = mine; if (art === (L().draw || '')) delete mem.draw[id]; else mem.draw[id] = art; save(); draw(); }
     if (r.error) { $('tips').hidden = true; playing = false; if (show) frame(); return r; }
@@ -157,7 +163,7 @@
     const odd = new Set(); r.shapes.forEach(s => s.tracks.Icon.forEach(t => t.to && !Object.hasOwn(ICONS, t.to) && odd.add(t.to)));
     const tips = [...r.hints.map(h => h.text), ...[...odd].map(c => T('There is no picture called "{0}". Click the word to see all of them.', c)), ...[...unknown].map(c => T('I don\'t know the colour "{0}". Try gold, rose, teal, sky or lilac.', c))]; if (r.cut) tips.push(T('This would go on forever, so the stage stops after 30 seconds.'));
     $('tips').hidden = !tips.length || phase === 'learn'; $('tips').textContent = tips.slice(0, 3).join(' ');
-    const wasEnd = show && P >= show.end; show = STAGE.plan(r, phase === 'learn' ? guided : quick, size); stage.load(show); asks = phase === 'learn' ? questions(L()) : []; timeline(r); mark = -1;
+    const wasEnd = show && P >= show.end; show = STAGE.plan(r, phase === 'learn' ? guided : quick, size); show.forget = L().about; show.axis = phase === 'work'; stage.load(show); asks = phase === 'learn' ? questions(L()) : []; timeline(r); mark = -1;
     if (phase === 'work') goals(r, src);
     if (still) { P = show.end; playing = false; frame(); } return r;
   }
@@ -174,7 +180,7 @@
     const l = L(), n = l.goals.length, d = mem.done[l.id] || []; $('gbox').hidden = !n; if (!n) return; const more = LESSONS[at + 1];
     $('ghead').firstElementChild.textContent = T('Challenge {0} of {1}', sel + 1, n); $('gtext').textContent = T(l.goals[sel].text); $('ghint').textContent = T(l.goals[sel].hint); $('ghint').hidden = !hinted.has(sel);
     $('dots').innerHTML = l.goals.map((g, i) => `<button data-go="${i}" class="${d[i] ? 'ok' : ''}" aria-current="${i === sel}" aria-label="${T(d[i] ? 'Challenge {0}, done' : 'Challenge {0}', i + 1)}"><span>${d[i] ? '✓' : i + 1}</span></button>`).join('');
-    $('gact').innerHTML = d[sel] ? `<span class="ok">✓ ${T('You did it')}</span>${!full(l) ? `<button data-more>${T('Next challenge')}</button>` : more ? `<button data-onward>${T('Next topic:')} ${esc(T(more.tab))}</button>` : ''}` : `<button class="link" data-hint aria-expanded="${hinted.has(sel)}">${T(hinted.has(sel) ? 'Hide the hint' : 'Hint')}</button>${l.goals[sel].start ? `<button class="link" data-start>${T('Help me start')}</button>` : ''}<button class="link" data-ans aria-label="${T('Show the answer')}">${T('Answer')}</button>`;
+    $('gact').innerHTML = d[sel] ? `<span class="ok">✓ ${T('You did it')}</span>${!full(l) ? `<button data-more>${T('Next challenge')}</button>` : more ? `<button data-onward>${T('Next topic:')} ${esc(name(more))}</button>` : ''}` : `<button class="link" data-hint aria-expanded="${hinted.has(sel)}">${T(hinted.has(sel) ? 'Hide the hint' : 'Hint')}</button>${l.goals[sel].start ? `<button class="link" data-start>${T('Help me start')}</button>` : ''}<button class="link" data-ans aria-label="${T('Show the answer')}">${T('Answer')}</button>`;
   }
 
   // ---------- editor ----------
@@ -214,41 +220,54 @@
   document.addEventListener('selectionchange', () => { if (document.activeElement === code) knob(); });
 
   // ---------- topics ----------
-  // Two rows: the groups, and under them the topics of the group you are in.
+  // The button at the top says where you are. Its list has the groups, and one of them is unfolded.
+  let unfold = null;
   function bars() {
-    const now = cat(L()), tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="✓"><path d="M5 12.5l5 5 9-11"/></svg>', mine = c => LESSONS.filter(l => cat(l) === c), mid = (n, b) => { n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; };
-    const wait = review ? 0 : due().length; $('cats').innerHTML = (wait ? `<button data-rev class="rev">${T('Review')} ${wait}</button>` : '') + CATS.map(([id, name]) => `<button data-cat="${id}" aria-current="${id === now}">${T(name)}${mine(id).every(full) ? tick : ''}</button>`).join('');
-    $('tabs').innerHTML = mine(now).map(x => `<button id="t-${x.id}" data-i="${LESSONS.indexOf(x)}" aria-current="${x === L()}">${esc(T(x.tab))}${full(x) ? tick : ''}</button>`).join('');
-    $('tabs').hidden = mine(now).length < 2; mid($('cats'), $('cats').querySelector('[aria-current=true]')); if (!$('tabs').hidden) mid($('tabs'), $('t-' + L().id));
-    const next = LESSONS[at + 1]; $('next').hidden = !next; if (next) $('next').textContent = `${T('Next topic:')} ${T(next.tab)}`; const n = L().goals.length; $('cnt').textContent = n ? `${L().goals.filter((g, i) => mem.done[L().id]?.[i]).length}/${n}` : '';
+    const now = cat(L()), tick = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="✓"><path d="M5 12.5l5 5 9-11"/></svg>', arrow = '<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
+    const topic = (l, title) => `<button data-i="${LESSONS.indexOf(l)}" aria-current="${l === L()}"><span>${esc(title)}</span>${full(l) ? tick : ''}</button>`, wait = review ? 0 : due().length;
+    $('wtop').textContent = T(L().tab); $('wcat').textContent = T(CATS.find(c => c[0] === now)[1]); $('wcat').hidden = $('wcat').textContent === $('wtop').textContent;
+    $('menu').innerHTML = (wait ? `<button data-rev class="rev"><span>${T('Review')}</span>${wait}</button>` : '') + CATS.map(([id, title]) => {
+      const all = LESSONS.filter(l => cat(l) === id), real = all.filter(l => !l.about), n = real.filter(full).length; if (all.length < 2) return topic(all[0], T(title));
+      return `<button data-cat="${id}" aria-expanded="${unfold === id}"><span>${T(title)}</span>${n === real.length ? tick : `<small>${n}/${real.length}</small>`}${arrow}</button>${unfold === id ? `<div class="sub">${all.map(l => topic(l, T(l.tab))).join('')}</div>` : ''}`;
+    }).join('');
+    const next = LESSONS[at + 1]; $('next').hidden = !next; if (next) $('next').textContent = `${T('Next topic:')} ${name(next)}`; const n = L().goals.length; $('cnt').textContent = n ? `${L().goals.filter((g, i) => mem.done[L().id]?.[i]).length}/${n}` : '';
   }
   const go = () => { seed = 1 + Math.floor(Math.random() * 1e6); if (!run().error) play(true, 0); reveal(); };
   function open(i, ph, inside = false) {
     if (!inside) review = null; document.body.classList.toggle('reviewing', inside); if (inside) $('again').hidden = true;
-    shut(); at = i; phase = ph; cheer = false; const l = L(); if (!inside) mem.last = l.id; save(); playing = false; clearTimeout(typing);
+    shut(); at = i; if (LESSONS[i].about) ph = 'learn'; document.body.classList.toggle('about', !!LESSONS[i].about); phase = ph; cheer = false; const l = L(); if (!inside) mem.last = l.id; save(); playing = false; clearTimeout(typing);
     bars();
     $('learn').hidden = ph !== 'learn'; $('work').hidden = ph !== 'work'; $('pA').setAttribute('aria-selected', ph === 'learn'); $('pB').setAttribute('aria-selected', ph === 'work');
     if (ph === 'learn') {
-      $('title').textContent = T(l.title); $('what').textContent = T(l.what); $('im').innerHTML = `<b>${T('Imagine')}</b> ${esc(T(l.imagine))}`; $('on').innerHTML = `<b>${T('On the stage:')}</b> ${esc(T(l.stage))}`;
-      $('job').hidden = $('proj').hidden = !l.real; $('proj').open = false; if (l.real) { $('job').innerHTML = `<b>${T('At work:')}</b> ${esc(T(l.job))}`; $('real').innerHTML = l.real.split('\n').map(paint).join('\n'); }
-      $('lines').innerHTML = l.code.split('\n').map((x, j) => `<span style="--in:${/^ */.exec(x)[0].length + 2}ch">${paint(x) || ' '}${l.notes[j] ? `<small>${esc(T(l.notes[j]))}</small>` : ''}</span>`).join('');
+      $('title').textContent = T(l.title); $('what').textContent = T(l.what); $('im').innerHTML = `<b>${T('Imagine')}</b> ${esc(T(l.imagine))}`; $('on').innerHTML = l.about ? '' : `<b>${T('On the stage:')}</b> ${esc(T(l.stage))}`;
+      $('job').hidden = !l.job; $('proj').hidden = !l.real; $('proj').open = false; if (l.job) $('job').innerHTML = `<b>${T('At work:')}</b> ${esc(T(l.job))}`; if (l.real) { $('real').innerHTML = l.real.split('\n').map(paint).join('\n'); }
+      $('uses').innerHTML = l.about ? `${Object.keys(l.uses).map(id => `<button data-i="${place(id)}"><b>${esc(name(LESSONS[place(id)]))}</b><span>${esc(T(l.uses[id]))}</span></button>`).join('')}` : ''; $('ready').textContent = l.about ? T('Start with {0}', name(LESSONS[i + 1])) : T('I get it, let me play with the code');
+      $('used').open = $('extra').open = false; $('lines').innerHTML = l.about ? '' : l.code.split('\n').map((x, j) => `<span style="--in:${/^ */.exec(x)[0].length + 2}ch">${paint(x) || ' '}</span>`).join('');
       $('dbox').hidden = !l.draw; $('dbox').open = false; $('dlines').innerHTML = (l.draw || '').split('\n').map(paint).join('\n');
       run({ still: true }); $('big').hidden = false; $('big').textContent = T('Start'); if (asks.length) P = Math.max(0, asks[0].p - .001); fit(); // the picture must not give away the answers
-    } else { fill(mem.code[l.id] ?? l.code, mem.draw[l.id] ?? l.draw ?? ''); hinted.clear(); sel = Math.max(0, l.goals.findIndex((g, i) => !mem.done[l.id]?.[i])); errLine = 0; fit(); goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(whole(l)); show = STAGE.plan(ok, quick, l.code.split('\n').length); stage.load(show); timeline(ok); P = show.end; frame(); }
+    } else { fill(mem.code[l.id] ?? l.code, mem.draw[l.id] ?? l.draw ?? ''); hinted.clear(); sel = Math.max(0, l.goals.findIndex((g, i) => !mem.done[l.id]?.[i])); errLine = 0; fit(); goals(null); draw(); knob(); $('big').hidden = true; const r = run({ still: true }); if (r.error) { const ok = CS.run(whole(l)); show = STAGE.plan(ok, quick, l.code.split('\n').length); show.axis = true; stage.load(show); timeline(ok); P = show.end; frame(); }
       if (stack.matches) slide(under($('phase')) - 8, false); }
   }
   const jump = (i, ph = 'learn') => { const h = '#' + LESSONS[i].id + (ph === 'work' ? '-play' : ''); follow = false; cancelAnimationFrame(chase); chase = 0; scrollTo(0, 0); if (location.hash !== h) location.hash = h; else open(i, ph); };
   const fromHash = () => { const m = /^#(\w+?)(-play)?$/.exec(location.hash), i = m ? LESSONS.findIndex(l => l.id === m[1]) : -1; return i < 0 ? null : [i, m[2] ? 'work' : 'learn']; };
   addEventListener('hashchange', () => { const h = fromHash(); if (h) open(...h); });
 
-  $('cats').onclick = e => { const b = e.target.closest('button'); if (b && 'rev' in b.dataset) return recall(pick()); if (!b || (b.dataset.cat === cat(L()) && !review)) return; const l = LESSONS.filter(x => cat(x) === b.dataset.cat); jump(LESSONS.indexOf(l.find(x => !full(x)) || l[0])); $('cats').querySelector('[aria-current=true]').focus({ preventScroll: true }); };
+  function menu(on) { if (on) { unfold = cat(L()); bars(); } $('menu').hidden = !on; $('where').setAttribute('aria-expanded', on); if (on) { const b = $('menu').querySelector('[aria-current=true]'); $('menu').scrollTop = b ? b.offsetTop - 160 : 0; } }
+  $('where').onclick = () => menu($('menu').hidden);
+  $('menu').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+    if (b.dataset.cat) { unfold = unfold === b.dataset.cat ? null : b.dataset.cat; bars(); $('menu').querySelector(`[data-cat="${b.dataset.cat}"]`).focus({ preventScroll: true }); return; }
+    menu(false); if ('rev' in b.dataset) return recall(pick()); jump(+b.dataset.i); $('where').focus({ preventScroll: true });
+  };
+  addEventListener('click', e => { if (!$('menu').hidden && !$('where').contains(e.target)) menu(false); }); addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { menu(false); $('where').focus({ preventScroll: true }); } });
+  $('retell').onclick = () => { follow = false; open(at, 'learn'); scrollTo(0, 0); $('big').focus({ preventScroll: true }); };
   const onward = () => { jump(at + 1); $('pA').focus({ preventScroll: true }); }; $('next').onclick = onward; $('fwd').onclick = next; $('back').onclick = back;
-  $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) jump(+b.dataset.i); };
-  $('pA').onclick = () => jump(at); $('pB').onclick = $('ready').onclick = () => jump(at, 'work');
+  $('uses').onclick = e => { const b = e.target.closest('button'); if (b) jump(+b.dataset.i); };
+  $('pA').onclick = () => jump(at); $('pB').onclick = $('ready').onclick = () => (L().about ? jump(at + 1) : jump(at, 'work'));
   $('big').onclick = () => { next(); $('fwd').focus({ preventScroll: true }); }; $('run').onclick = go;
   $('play').onclick = () => { steps = false; if (!$('big').hidden) play(true, 0); else play(!playing, playing || P >= show.end ? undefined : seen()); if (playing) reveal(); };
   $('scrub').oninput = e => { const to = e.target.value / 1000 * show.end; play(false); P = to; drag = true; frame(); walk(); };
-  $('slow').onclick = () => $('slow').setAttribute('aria-pressed', $('slow').getAttribute('aria-pressed') !== 'true');
+  $('slow').onclick = () => { const on = $('slow').getAttribute('aria-pressed') !== 'true'; $('slow').setAttribute('aria-pressed', on); $('slow').textContent = on ? '⅓×' : '1×'; };
   const sound = on => { SOUND.on = on; if (!on) SOUND.hush(); $('snd').setAttribute('aria-pressed', on); $('snd').title = T(on ? 'Sound is on' : 'Sound is off'); };
   $('snd').onclick = () => { mem.mute = SOUND.on; save(); sound(!mem.mute); SOUND.wake(); }; sound(!mem.mute);
   $('reset').onclick = () => { given = null; fill(L().code, L().draw || ''); changed(); go(); };
@@ -268,7 +287,7 @@
   // The words that stand in the page itself. data-t is the text, data-l the label for screen readers.
   function words() {
     document.documentElement.lang = mem.lang; for (const e of document.querySelectorAll('[data-t]')) { e.en ??= e.innerHTML; e.innerHTML = T(e.en); } for (const e of document.querySelectorAll('[data-l]')) { e.setAttribute('aria-label', T(e.dataset.l)); if (e.title) e.title = T(e.dataset.l); }
-    for (const e of $('lang').children) e.classList.toggle('on', e.textContent.toLowerCase() === mem.lang); $('lang').setAttribute('aria-label', mem.lang === 'tl' ? 'Switch to English' : 'Lumipat sa Tagalog'); theme(document.documentElement.dataset.mode); sound(!mem.mute);
+    $('play').title = ''; for (const e of $('lang').children) e.classList.toggle('on', e.textContent.toLowerCase() === mem.lang); $('lang').setAttribute('aria-label', mem.lang === 'tl' ? 'Switch to English' : 'Lumipat sa Tagalog'); theme(document.documentElement.dataset.mode); sound(!mem.mute);
   }
   $('lang').onclick = () => { mem.lang = mem.lang === 'tl' ? 'en' : 'tl'; save(); words(); const y = scrollY; if (review && ask?.q) turn(); else if (review) sum(); else { open(at, phase); scrollTo({ top: y, behavior: 'instant' }); } if (!$('again').hidden) greet(); };
   words();

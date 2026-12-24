@@ -11,6 +11,8 @@ The topics are grouped the way you meet them in .NET work:
 - **Architecture:** layers, middleware, clean architecture, CQRS
 - **Free play**
 
+Every group starts with **What for?**, a short animated story about the problem it solves, with a line about when you need each topic.
+
 Each work topic also shows the same idea in ASP.NET code.
 
 In a lesson you read one line, watch what it does, and then it waits for you. While you read, the stage is dim. While it moves, the code is dim. **Next** goes on, **Back** goes back, and **Play** runs it all without waiting. Before the important lines it asks what will happen. Every topic has a few challenges to solve by changing the code. The first one is small, and the longer ones can give you a start.
@@ -38,6 +40,7 @@ There is nothing to install or build. The site is plain HTML and JavaScript.
 | `index.html` | The page and its styles |
 | `lessons.js` | The categories and the basic topics, with explanations, goals and answers |
 | `work.js` | The topics from everyday work: CRUD, dependency injection, patterns, architecture |
+| `about.js` | The stories that show what each group is for |
 | `asks.js` | The questions that stop the run, and the line where each one belongs |
 | `tagalog.js` | The Tagalog text, looked up by the English text |
 | `lang.js` | A small C# interpreter that runs the code in the browser |

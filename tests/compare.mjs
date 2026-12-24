@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 const run = promisify(execFile), here = new URL('..', import.meta.url);
 const box = vm.createContext({ console, module: undefined });
-for (const f of ['lang.js', 'lessons.js', 'work.js', 'asks.js', 'tagalog.js']) vm.runInContext(readFileSync(new URL(f, here), 'utf8') + (f === 'lang.js' ? ';globalThis.CS=CS' : f === 'work.js' ? '' : f === 'asks.js' ? ';globalThis.ASKS=ASKS' : f === 'tagalog.js' ? ';globalThis.TL=TL' : ';globalThis.LESSONS=LESSONS;globalThis.U=U;globalThis.whole=whole;globalThis.CATS=CATS'), box);
+for (const f of ['lang.js', 'lessons.js', 'work.js', 'about.js', 'asks.js', 'tagalog.js']) vm.runInContext(readFileSync(new URL(f, here), 'utf8') + (f === 'lang.js' ? ';globalThis.CS=CS' : f === 'work.js' || f === 'about.js' ? '' : f === 'asks.js' ? ';globalThis.ASKS=ASKS' : f === 'tagalog.js' ? ';globalThis.TL=TL' : ';globalThis.LESSONS=LESSONS;globalThis.U=U;globalThis.whole=whole;globalThis.CATS=CATS'), box);
 const { CS, LESSONS, U, whole, ASKS, TL } = box;
 
 const SNIPPETS = {
@@ -162,7 +162,7 @@ if (want('goals')) for (const l of LESSONS) l.goals.forEach((g, i) => { if (!g.s
 // Everything a visitor reads needs a Tagalog version, with the same code words in it.
 if (want('goals')) {
   const page = readFileSync(new URL('index.html', here), 'utf8').replace(/\r\n/g, '\n'), all = [...page.matchAll(/<(\w+)[^>]* data-t[^>]*>([\s\S]*?)<\/\1>/g)].map(m => m[2]).concat([...page.matchAll(/data-l="([^"]*)"/g)].map(m => m[1]), CS && box.CATS.map(c => c[1]));
-  for (const l of LESSONS) { all.push(l.tab, l.title, l.what, l.imagine, l.stage, l.job, ...l.notes, ...l.goals.flatMap(g => [g.text, g.hint, ...[...(g.start || '').matchAll(/\/\/ Your turn: (.*)/g)].map(m => m[1])]), ...(ASKS[l.id] || []).flatMap(q => [q.q, ...q.a, q.why])); }
+  for (const l of LESSONS) { all.push(l.tab, l.title, l.what, l.imagine, l.stage, l.job, ...Object.values(l.uses || {}), ...l.notes, ...l.goals.flatMap(g => [g.text, g.hint, ...[...(g.start || '').matchAll(/\/\/ Your turn: (.*)/g)].map(m => m[1])]), ...(ASKS[l.id] || []).flatMap(q => [q.q, ...q.a, q.why])); }
   const code = x => (x.match(/\b\w+\.\w+\(|\{\d\}|\b_\w+|\b[A-Z][a-z]+[A-Z]\w+/g) || []).sort().join(' '), miss = [...new Set(all)].filter(s => s && !(TL[s] && code(TL[s]) === code(s))); say(!miss.length, `Tagalog: ${Object.keys(TL).length} texts`, miss.join('\n'));
   for (const k in TL) if (k.includes('{0}') && !readFileSync(new URL('app.js', here), 'utf8').replace(/\\'/g, "'").includes(k)) say(false, 'Tagalog: not used any more', k);
 }

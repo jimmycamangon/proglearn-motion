@@ -50,12 +50,12 @@ const STAGE = (() => {
   }
 
   // hold(line, seen) says how long to rest on a line. A long rest is for reading: the first r seconds of it nothing
-  // happens on the stage. After a move in front of such a line there is a short rest too, to take in the result.
+  // happens on the stage. After a move or a new shape in front of such a line there is a short rest too, to take in the result.
   function plan(r, hold, max = Infinity) {
     const segs = [], L = r.lines.filter(l => l.line <= max), seen = {}, heard = {}; let P = 0;
     for (let i = 0; i < L.length; i++) {
       const e = L[i].ev; if (e) e.nth = heard[e.text] = (heard[e.text] || 0) + 1; const h = hold(L[i].line, seen[L[i].line] = (seen[L[i].line] || 0) + (e ? 0 : 1), L.length, e), t1 = i + 1 < L.length ? L[i + 1].t : r.total;
-      const read = !e && h > .9; if (read && i) { const b = segs[i - 1]; if (b.ev || b.t1 > b.t0) P += .6; }
+      const read = !e && h > .9; if (read && i) { const b = segs[i - 1]; if (b.ev || b.t1 > b.t0 || !b.read) P += .6; }
       segs.push({ line: L[i].line, n0: L[i].n, n1: i + 1 < L.length ? L[i + 1].n : Infinity, t0: L[i].t, t1, p: P, h, r: read ? h - .5 : Math.min(.9, h / 2), read, ev: !!e }); if (e) { e.p = P; e.q = P + h; } P += h + (t1 - L[i].t);
     }
     if (!segs.length) segs.push({ line: 0, n0: 0, n1: Infinity, t0: 0, t1: r.total, p: 0, h: 0 }), P = r.total;
@@ -130,8 +130,9 @@ const STAGE = (() => {
     const edge = (o, dx, dy, len) => (o.icon ? o.z * .56 : o.s.kind === 'Ball' ? o.z / 2 : Math.min(o.w / 2 / Math.max(1e-6, Math.abs(dx)), o.h / 2 / Math.max(1e-6, Math.abs(dy))) * len);
     function sends(live, on, T, px) {
       const seen = new Set();
+      const since = show.forget ? show.stops.filter(p => p <= P).at(-1) || 0 : 0; // a story drops the lines of the steps before
       for (let i = show.sends.length - 1; i >= 0; i--) {
-        const m = show.sends[i]; if (m.p > P) continue; const a = on.get(m.shape), b = on.get(m.to); if (!a || !b || a === b) continue;
+        const m = show.sends[i]; if (m.p > P || m.p < since) continue; const a = on.get(m.shape), b = on.get(m.to); if (!a || !b || a === b) continue;
         const ax = a.p.x, ay = a.p.y - a.p.lift, dx = b.p.x - ax, dy = b.p.y - b.p.lift - ay, len = Math.hypot(dx, dy) || 1, e0 = edge(a, dx, dy, len) + 6 * px, e1 = edge(b, dx, dy, len) + 6 * px; if (e0 + e1 >= len) continue;
         const x = smooth(m.q > m.p ? (P - m.p) / (m.q - m.p) : 1), pt = k => { const d = (e0 + (len - e0 - e1) * k) / len; return [ax + dx * d, ay + dy * d]; }, c = lit(a.c, .5), key = m.shape + '>' + m.to, going = P <= m.q;
         if (!seen.has(key)) { seen.add(key); g.strokeStyle = css(a.c, .4 * Math.min(1, a.p.op, b.p.op)); g.lineWidth = px; g.beginPath(); g.moveTo(...pt(0)); g.lineTo(...pt(x)); g.stroke(); }
@@ -165,8 +166,8 @@ const STAGE = (() => {
       const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
       const k = canvas.width / 900, px = 900 / w; g.setTransform(k, 0, 0, k, 0, 0); g.globalAlpha = 1; g.fillStyle = BACK; g.fillRect(0, 0, 900, 500 + px);
-      g.fillStyle = DIM; g.globalAlpha = mouse ? .9 : .5; g.font = `400 ${12 * px}px Outfit, sans-serif`; g.textBaseline = 'top'; g.textAlign = 'center'; const step = w < 560 ? 200 : 100; for (let x = step; x < 900; x += step) g.fillText(x, x, 7 * px); g.textAlign = 'left'; g.textBaseline = 'middle'; for (let y = step; y < 500; y += step) g.fillText(y, 8 * px, y); g.globalAlpha = 1;
-      if (mouse) { g.strokeStyle = night ? '#ffffff26' : '#17171a26'; g.lineWidth = px; g.beginPath(); g.moveTo(mouse[0], 0); g.lineTo(mouse[0], 500); g.moveTo(0, mouse[1]); g.lineTo(900, mouse[1]); g.stroke(); }
+      if (show?.axis) { g.fillStyle = DIM; g.globalAlpha = mouse ? .9 : .5; g.font = `400 ${12 * px}px Outfit, sans-serif`; g.textBaseline = 'top'; g.textAlign = 'center'; const step = w < 560 ? 200 : 100; for (let x = step; x < 900; x += step) g.fillText(x, x, 7 * px); g.textAlign = 'left'; g.textBaseline = 'middle'; for (let y = step; y < 500; y += step) g.fillText(y, 8 * px, y); g.globalAlpha = 1; }
+      if (mouse && show?.axis) { g.strokeStyle = night ? '#ffffff26' : '#17171a26'; g.lineWidth = px; g.beginPath(); g.moveTo(mouse[0], 0); g.lineTo(mouse[0], 500); g.moveTo(0, mouse[1]); g.lineTo(900, mouse[1]); g.stroke(); }
       if (show) {
         const T = show.time(P), T0 = show.time(Math.max(0, P - .03)), tags = new Map(), last = new Map();
         for (const b of show.r.binds) { if (b.p > P) break; last.set(b.cell, b); } for (const b of last.values()) if (b.shape !== null) tags.set(b.shape, [...(tags.get(b.shape) || []), b]);
@@ -196,7 +197,7 @@ const STAGE = (() => {
         const said = new Map(); for (const m of show.says) if (m.p <= P) said.set(m.shape, m);
         for (const [id, m] of said) { const o = on.get(id), a = Math.min(1, (P - m.p) / .15) * Math.max(0, 1 - Math.max(0, P - m.q - .9) / .3); if (!o || a <= 0 || P > o.s.gone) continue; const fs = Math.max(17, 13 * px), up = Math.min(o.p.y - o.p.lift - o.h / 2, o.top || 1e9) - fs * .5, low = up < fs * 1.9; pill({ t: m.text, x: o.p.x, y: low ? o.p.y - o.p.lift + o.h / 2 + fs * (o.under ? 1.9 : .6) : up, c: o.c, a, tail: low ? 1 : -1 }, px); }
       }
-      if (mouse) { g.font = `400 ${13 * px}px Outfit, sans-serif`; const s = `X ${Math.round(mouse[0])}, Y ${Math.round(mouse[1])}`, right = mouse[0] > 700; g.fillStyle = INK; g.textAlign = right ? 'right' : 'left'; g.textBaseline = 'bottom'; g.fillText(s, mouse[0] + (right ? -10 : 12) * px, Math.max(40, mouse[1] - 6 * px)); }
+      if (mouse && show?.axis) { g.font = `400 ${13 * px}px Outfit, sans-serif`; const s = `X ${Math.round(mouse[0])}, Y ${Math.round(mouse[1])}`, right = mouse[0] > 700; g.fillStyle = INK; g.textAlign = right ? 'right' : 'left'; g.textBaseline = 'bottom'; g.fillText(s, mouse[0] + (right ? -10 : 12) * px, Math.max(40, mouse[1] - 6 * px)); }
     }
     canvas.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const b = canvas.getBoundingClientRect(); mouse = [(e.clientX - b.left) / b.width * 900, (e.clientY - b.top) / b.height * 500]; draw(); });
     canvas.addEventListener('pointerleave', () => { mouse = null; draw(); });
